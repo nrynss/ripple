@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/store"
@@ -20,7 +21,7 @@ type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func fixture(t *testing.T) (Client, *monitor.Monitor, string, string) {
+func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
@@ -46,11 +47,11 @@ func fixture(t *testing.T) (Client, *monitor.Monitor, string, string) {
 	if err != nil || len(docs) != 1 {
 		t.Fatalf("replay: %v", err)
 	}
-	return Client{APIKey: "replay", Archive: documents.Archive(dir), Transport: Replay(candidate)}, m, docs[0].SHA256, string(candidate)
+	return Client{APIKey: "replay", Archive: documents.Archive(dir), Transport: Replay(candidate)}, m, docs[0].SHA256, string(candidate), db
 }
 
 func TestReplay(t *testing.T) {
-	c, m, digest, _ := fixture(t)
+	c, m, digest, _, _ := fixture(t)
 	r := c.Extract(t.Context(), m, digest)
 	if r.Status != Reviewed || r.Candidate == nil || r.Candidate.Evidence["expansion"].SourceSHA256 != digest {
 		t.Fatal(r)
@@ -65,7 +66,9 @@ func TestReplay(t *testing.T) {
 }
 
 func TestExtraction(t *testing.T) {
-	c, m, digest, valid := fixture(t)
+	c, m, digest, valid, _ := fixture(t)
+	c.LiveUseVerified = true
+	seen := map[string]bool{}
 	c.APIKey = "canary-secret"
 	replace := func(from, to string) string { return strings.Replace(valid, from, to, 1) }
 	for _, tc := range []struct {
@@ -92,9 +95,20 @@ func TestExtraction(t *testing.T) {
 		{"oversized", NeedsReview, false, []string{"oversized"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var session string
 			calls := 0
 			c.Transport = transport(func(r *http.Request) (*http.Response, error) {
 				defer r.Body.Close()
+				id := r.Header.Get("x-opencode-session")
+				if calls == 0 {
+					if !strings.HasPrefix(id, "ses_") || len(id) < 24 || seen[id] {
+						t.Fatal("missing or reused extraction session")
+					}
+					session, seen[id] = id, true
+				}
+				if id != session || r.UserAgent() != "Ripple-Policy-Extractor/1.0" {
+					t.Fatal("unstable session or incorrect client identity")
+				}
 				if calls >= len(tc.replies) {
 					t.Fatalf("unexpected call %d", calls+1)
 				}
@@ -153,5 +167,41 @@ func TestExtraction(t *testing.T) {
 				t.Fatalf("got %+v calls %d", got, calls)
 			}
 		})
+	}
+}
+
+func TestUnverifiedLiveUse(t *testing.T) {
+	c, m, digest, _, _ := fixture(t)
+	c.APIKey = "canary-secret"
+	c.Transport = transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("attempted unverified provider use")
+		return nil, nil
+	})
+	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
+		t.Fatal(got)
+	}
+}
+
+func TestTamperedPassageAndDigest(t *testing.T) {
+	c, m, digest, _, db := fixture(t)
+	tx, err := db.BeginWrite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	const forged = "unrelated private information"
+	if _, err := tx.ExecContext(t.Context(), "UPDATE monitored_documents SET passage=?, text_sha256=? WHERE sha256=?", forged, documents.Digest([]byte(forged)), digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	c.LiveUseVerified = true
+	c.Transport = transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("sent text unrelated to archive")
+		return nil, nil
+	})
+	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+		t.Fatal(got)
 	}
 }

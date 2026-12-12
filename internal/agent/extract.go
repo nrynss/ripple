@@ -2,13 +2,13 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"maps"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/policy"
 )
@@ -55,10 +55,7 @@ type Result struct {
 	Candidate *policy.Policy `json:"candidate,omitempty"`
 }
 
-var pib = regexp.MustCompile(`^https://www\.pib\.gov\.in/PressReleasePage\.aspx\?PRID=[0-9]{1,12}&lang=1&reg=3$`)
-
-// Load only the persisted PIB passage. A caller cannot substitute private text
-// for a source by editing a Document before calling Extract.
+// Only send public text reproduced from the monitor's archived PIB source.
 func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (publicInput, bool) {
 	if m == nil || c.Archive == "" {
 		return publicInput{}, false
@@ -68,16 +65,14 @@ func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (
 		return publicInput{}, false
 	}
 	for _, d := range history {
-		if d.SHA256 != digest || d.Status != monitor.Pending || !pib.MatchString(d.URL) {
+		if d.SHA256 != digest || d.Status != monitor.Pending {
 			continue
 		}
-		if len(d.Text) > 128<<10 || strings.TrimSpace(d.Text) == "" || documents.Digest([]byte(d.Text)) != d.TextSHA256 {
+		text, err := d.VerifiedPassage(c.Archive)
+		if err != nil || len(text) > 128<<10 || strings.TrimSpace(text) == "" {
 			return publicInput{}, false
 		}
-		if _, err := c.Archive.Read(digest); err != nil {
-			return publicInput{}, false
-		}
-		in := publicInput{Text: d.Text, Source: d.SHA256, Location: d.URL, Fields: map[string]string{"date_of_birth": "date", "previously_eligible": "boolean"}, Baseline: baseline}
+		in := publicInput{Text: text, Source: d.SHA256, Location: d.URL, Fields: map[string]string{"date_of_birth": "date", "previously_eligible": "boolean"}, Baseline: baseline}
 		if d.Mode == monitor.Historical && d.SHA256 == "c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826" {
 			in.Location += " — Background, paragraph 1, first sentence after the comma"
 			in.DemonstrationDate = "2024-10-29"
@@ -148,7 +143,8 @@ func (c Client) Extract(ctx context.Context, m *monitor.Monitor, digest string) 
 		return r
 	}
 	r.Stage = "classification"
-	label, err := c.ask(ctx, classify, in)
+	session := "ses_" + rand.Text()
+	label, err := c.ask(ctx, session, classify, in)
 	if err != nil {
 		r.Reason = err.Error()
 		return r
@@ -164,7 +160,7 @@ func (c Client) Extract(ctx context.Context, m *monitor.Monitor, digest string) 
 	}
 	r.Stage = "extraction"
 	for attempt := 0; attempt < 2; attempt++ {
-		raw, err := c.ask(ctx, generate, in)
+		raw, err := c.ask(ctx, session, generate, in)
 		if err != nil {
 			r.Reason = err.Error()
 			return r
@@ -191,7 +187,7 @@ func (c Client) Extract(ctx context.Context, m *monitor.Monitor, digest string) 
 	}
 	in.Draft = r.Candidate
 	r.Stage = "review"
-	verdict, err := c.ask(ctx, review, in)
+	verdict, err := c.ask(ctx, session, review, in)
 	if err != nil {
 		r.Reason = err.Error()
 		return r

@@ -23,12 +23,15 @@ const (
 	maxReply = 1 << 20
 )
 
-// Enable Contributor and disable balance overages on the provider account
-// before supplying a live key. No public source is sent without a key.
+// Client defaults to offline replay only. OpenCode Go is designed for coding
+// agents (https://opencode.ai/docs/console/go). Set LiveUseVerified only after
+// confirming support for policy extraction, checking Contributor training and
+// quota settings, and disabling balance overages on the provider account.
 type Client struct {
-	APIKey    string
-	Transport http.RoundTripper
-	Archive   documents.Archive
+	LiveUseVerified bool
+	APIKey          string
+	Transport       http.RoundTripper
+	Archive         documents.Archive
 }
 
 type request struct {
@@ -53,7 +56,10 @@ var malformed = errors.New("malformed provider response")
 
 // ask uses independent, non-streaming Responses calls. Never expose raw HTTP
 // errors, provider replies or refusals in a review record.
-func (c Client) ask(ctx context.Context, instructions string, input any) (string, error) {
+func (c Client) ask(ctx context.Context, session, instructions string, input any) (string, error) {
+	if _, offline := c.Transport.(replay); !offline && !c.LiveUseVerified {
+		return "", errors.New("OpenCode Go policy extraction use unverified")
+	}
 	if strings.TrimSpace(c.APIKey) == "" {
 		return "", errors.New("OpenCode Go key unavailable")
 	}
@@ -69,6 +75,8 @@ func (c Client) ask(ctx context.Context, instructions string, input any) (string
 	if err != nil {
 		return "", err
 	}
+	req.Header.Set("User-Agent", "Ripple-Policy-Extractor/1.0")
+	req.Header.Set("x-opencode-session", session)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	client := http.Client{Transport: c.Transport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

@@ -163,12 +163,7 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 			failures = append(failures, fmt.Errorf("release %s: %w", id, err))
 			continue
 		}
-		if d.Mode == Historical && id == launchID && d.SHA256 == excerptSHA256 {
-			d.Text = strings.TrimSpace(string(body))
-			d.PublishedAt = launch
-		} else {
-			d.Text, d.PublishedAt, err = extract(body)
-		}
+		d.Text, d.PublishedAt, err = d.passage(body)
 		if err != nil {
 			d.Status = Review
 		}
@@ -178,6 +173,30 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 		}
 	}
 	return changes, errors.Join(failures...)
+}
+
+func (d Document) passage(body []byte) (string, time.Time, error) {
+	if d.Mode == Historical && d.ID == launchID && d.SHA256 == excerptSHA256 {
+		return strings.TrimSpace(string(body)), launch, nil
+	}
+	return extract(body)
+}
+
+// VerifiedPassage re-extracts the public text from digest-checked archive bytes.
+// A matching text digest alone cannot bind a database row to its source.
+func (d Document) VerifiedPassage(archive documents.Archive) (string, error) {
+	if !prid.MatchString(d.ID) || d.URL != release(d.ID) {
+		return "", errExtract
+	}
+	body, err := archive.Read(d.SHA256)
+	if err != nil {
+		return "", err
+	}
+	text, published, err := d.passage(body)
+	if err != nil || text != d.Text || documents.Digest([]byte(text)) != d.TextSHA256 || !published.Equal(d.PublishedAt) {
+		return "", errExtract
+	}
+	return text, nil
 }
 
 func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([]Document, error) {
