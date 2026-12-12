@@ -98,7 +98,7 @@ func TestAssistant(t *testing.T) {
 	if strings.Contains(call(owner, "explain_case", input, true), "1954-10-29") {
 		t.Fatal("birth date exposed")
 	}
-	c := a.candidate
+	c := a.current()
 	approval, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
 	request(t, s, "alice", "POST", "/api/approve", "approve", string(approval), 200)
 	held := call(owner, "list_stale_decisions", empty, true)
