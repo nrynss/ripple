@@ -52,7 +52,7 @@ func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB
 
 func TestReplay(t *testing.T) {
 	c, m, digest, _, _ := fixture(t)
-	r := c.Extract(t.Context(), m, digest)
+	r := c.Extract(t.Context(), m, digest, "")
 	if r.Status != Reviewed || r.Candidate == nil || r.Candidate.Evidence["expansion"].SourceSHA256 != digest {
 		t.Fatal(r)
 	}
@@ -60,7 +60,7 @@ func TestReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("sent corrupt archive"); return nil, nil })
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
 		t.Fatal(got)
 	}
 }
@@ -131,7 +131,7 @@ func TestExtraction(t *testing.T) {
 				}
 				for k := range in {
 					switch k {
-					case "text", "source_sha256", "location", "demonstration_date", "fields", "baseline", "repair", "draft":
+					case "text", "source_sha256", "location", "demonstration_date", "confirmed_date", "fields", "baseline", "repair", "draft":
 					default:
 						t.Fatalf("unexpected input %q", k)
 					}
@@ -162,7 +162,7 @@ func TestExtraction(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})
-			got := c.Extract(t.Context(), m, digest)
+			got := c.Extract(t.Context(), m, digest, "")
 			if got.Status != tc.status || (got.Candidate != nil) != tc.draft || calls != len(tc.replies) || strings.Contains(got.Reason, "canary-secret") || got.Status == NeedsReview && got.Reason == "" {
 				t.Fatalf("got %+v calls %d", got, calls)
 			}
@@ -177,7 +177,7 @@ func TestUnverifiedLiveUse(t *testing.T) {
 		t.Fatal("attempted unverified provider use")
 		return nil, nil
 	})
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
 		t.Fatal(got)
 	}
 }
@@ -201,7 +201,7 @@ func TestTamperedPassageAndDigest(t *testing.T) {
 		t.Fatal("sent text unrelated to archive")
 		return nil, nil
 	})
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
 		t.Fatal(got)
 	}
 }

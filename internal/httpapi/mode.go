@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/nrynss/keel/sandbox/sandcovery"
+	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/discovery"
 	"github.com/nrynss/ripple/internal/documents"
+	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/monitor"
@@ -99,6 +101,13 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	if err != nil {
 		return err
 	}
+	if a.cases, err = ripple.Replay.ReadFile("testdata/cases/cases.json"); err != nil {
+		return err
+	}
+	if a.tests, err = ripple.Replay.ReadFile("internal/evalrun/testdata/tests.json"); err != nil {
+		return err
+	}
+	a.archive = documents.Archive(dir)
 	if strings.TrimSpace(c.OpenCodeAPIKey) == "" {
 		a.lacks("extraction", "OPENCODE_API_KEY is not configured")
 	} else {
@@ -175,4 +184,18 @@ func (a *API) workspace(w http.ResponseWriter, _ *http.Request, _ Reviewer) {
 	respond(w, 200, workspaceView{Mode: a.mode, Amendment: a.hasAmendment(), Unavailable: gaps})
 }
 
-func (a *API) hasAmendment() bool { return a.candidate.CandidateCommit != "" }
+// amendment pairs a candidate with the checks for its own evidence, so a
+// replacement can never be approved against an earlier draft's source.
+type amendment struct {
+	candidate history.Candidate
+	activator *history.Activator
+}
+
+func (a *API) hasAmendment() bool { return a.amendment.Load() != nil }
+
+func (a *API) current() history.Candidate {
+	if c := a.amendment.Load(); c != nil {
+		return c.candidate
+	}
+	return history.Candidate{}
+}

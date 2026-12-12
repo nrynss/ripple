@@ -19,8 +19,28 @@ job progress, in run manifests and in every [assistant result](mcp.md#tool-contr
 Replay ignores provider keys in the environment and makes no network calls.
 Live lists each missing setting under **Unavailable** and keeps the rest of the
 workspace and `/health` running. It never shows replay data in place of a
-missing result. Live extraction is not connected yet, so a live workspace has no
-amendment to review. That work is [T8.4](https://github.com/nrynss/ripple/issues/53).
+missing result.
+
+### Draft a live amendment
+
+A live workspace starts without an amendment. On the Inbox screen, enter the PRID
+number from a Press Information Bureau address. If the release does not state an
+effective date, enter the one you have confirmed. Ripple fetches that release from
+the official site, archives it and drafts in the background. Only public text goes
+to the model. See the [live extraction results](extraction.md).
+
+- A draft needs an exact quotation from the archived release, a separate model
+  review and Ripple's own checks. Otherwise the request ends with a reason and
+  no draft. Nothing falls back to the replay.
+- A rule can hold earlier coverage and age limits only. A quoted sentence that
+  contains a condition such as "except" or "unless" is refused.
+- The synthetic cases are dated 29 October 2024 and expect an age limit of 70.
+  A rule that starts later is refused, and another limit fails its preview.
+- Until someone approves an amendment, reading another release replaces it.
+  Approval closes the workspace to further drafts.
+- If the service stops while the model is answering, the request is marked
+  interrupted. It is never repeated automatically. A draft that had already
+  passed review is restored without another model call.
 
 The first start ties `RIPPLE_DATA_DIR` to its mode. Use a separate directory or
 volume for each. The service refuses to open one in the other mode, and treats

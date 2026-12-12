@@ -1,9 +1,8 @@
 <script lang="ts">
   import { ArrowRight, ArrowUpRight } from '@lucide/svelte'
-  import { post, watch, type Review, type Snapshot } from './review'
-  import evidence from '../../../../testdata/policy/evidence.json'
+  import { describe, post, sourceURL, watch, type Mode, type Review, type Snapshot } from './review'
 
-  let { data }: { data: Review } = $props()
+  let { data, mode = 'replay' }: { data: Review, mode?: Mode } = $props()
   const c = $derived(data.candidate)
   const missing = $derived(!c.old_policy.evidence.baseline?.passage ||
     !c.new_policy.evidence.baseline?.passage || !c.new_policy.evidence.expansion?.passage ||
@@ -20,7 +19,7 @@
   const allowed = $derived(passed && !pending && !problem && !missing && data.status === 'pending' && !resolved)
 
   $effect(() => {
-    if (current && !resolved) return watch(current, s => snapshot = s, c => connection = c)
+    if (current && !resolved) return watch(current, mode, s => snapshot = s, c => connection = c)
   })
 
   async function run() {
@@ -52,7 +51,7 @@
     <h2>AB PM-JAY · Senior coverage</h2>
     <span class="status">{resolved ? 'Approved' : 'Needs review'}</span>
   </div>
-  <p>Effective {c.new_policy.effective_from} in this replay.</p>
+  <p>Effective {c.new_policy.effective_from}{mode === 'replay' ? ' in this replay' : ''}.</p>
   <div class="pair">
     <article>
       <h3>Earlier rule</h3>
@@ -61,7 +60,7 @@
     </article>
     <article>
       <h3>Proposed rule</h3>
-      <p>Keep earlier coverage and include everyone aged 70 or older.</p>
+      <p>{describe(c.new_policy)}</p>
       <small>{c.changes.map(change => change.clause_id + ' · ' + change.kind).join(', ')}</small>
     </article>
   </div>
@@ -81,7 +80,7 @@
     <p role="alert">Approval blocked. A required clause or its source is unavailable.</p>
   {:else}
     <blockquote>“{c.new_policy.evidence.expansion.passage}”</blockquote>
-    <a href={evidence.expansion.url} target="_blank" rel="noreferrer">PIB release · Background, paragraph 1 <ArrowUpRight size={17}/></a>
+    <a href={sourceURL(mode, c.new_policy.evidence.expansion.location)} target="_blank" rel="noreferrer">PIB release{mode === 'replay' ? ' · Background, paragraph 1' : ''} <ArrowUpRight size={17}/></a>
   {/if}
 </section>
 <section>
@@ -89,11 +88,11 @@
   {#if data.status === 'fixture'}
     <p>Read-only example. Open the authenticated workspace to run checks and approve.</p>
   {:else if resolved}
-    <p role="status">Amendment approved. The reviewed version is active in this replay.</p>
+    <p role="status">Amendment approved. The reviewed version is active in this {mode === 'replay' ? 'replay' : 'workspace'}.</p>
   {:else if data.status !== 'pending'}
     <p role="alert">Approval unavailable. Check the current amendment and evidence.</p>
   {:else}
-    <p>Signed in as <strong>{data.reviewer}</strong> · Offline sandbox replay</p>
+    <p>Signed in as <strong>{data.reviewer}</strong> · {mode === 'replay' ? 'Offline sandbox replay' : 'Live sandbox'}</p>
     {#if passed}
       <p role="status">Validation and tests passed. Results matched the independent offline run.</p>
       <p>Inputs staged · Evaluation complete · Output verified · Cleanup confirmed</p>

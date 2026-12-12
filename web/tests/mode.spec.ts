@@ -69,3 +69,52 @@ test('a late answer cannot undo a newer mode check', async ({ page }) => {
   await page.waitForTimeout(200)
   await expect(page.locator('.modes')).toContainText('Live')
 })
+
+const live = (amendment: boolean) => ({ mode:'live', amendment, unavailable:[] })
+const draft = (status: string, reason = '') => ({ id:'e1', release_id:'2069177', effective_from:'2024-10-29', reviewer:'alice', status, stage:'extraction', reason, started_at:'2026-12-13T00:00:00Z' })
+
+test('a reviewer reads a release and reviews its own evidence', async ({ page }) => {
+  await page.setViewportSize({ width:320, height:780 })
+  let rows: unknown[] = []
+  let amendment = false
+  await page.route('**/api/workspace', r => r.fulfill({ json: live(amendment) }))
+  await page.route('**/api/review', r => r.fulfill({ json: { status:'none', candidate:{} } }))
+  await page.route('**/api/amendments', r => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: rows })
+    expect(r.request().postDataJSON()).toEqual({ release_id:'2069177', effective_from:'2024-10-29' })
+    rows = [draft('running')]
+    return r.fulfill({ status:202, json:{ id:'e1' } })
+  })
+  await page.goto('/')
+  await page.getByLabel('Release number').fill('2069177')
+  await page.getByLabel(/Effective date/).fill('2024-10-29')
+  await page.getByRole('button', { name:'Read release' }).click()
+  await expect(page.getByRole('button', { name:/Reading/ })).toBeDisabled()
+  await expect(page.getByText('confirmed by alice')).toBeVisible()
+  const location = 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069177&lang=1&reg=3'
+  const baseline = { passage:'Earlier result.', location:'synthetic', source_sha256:'a' }
+  await page.route('**/api/review', r => r.fulfill({ json: { status:'pending', reviewer:'alice', latest:'', candidate:{
+    branch:'b', base_commit:'before', candidate_commit:'after', changes:[{ clause_id:'expansion', kind:'added' }],
+    old_policy:{ effective_from:'2024-10-29', evidence:{ baseline }, expression:{ op:'eq' } },
+    new_policy:{ effective_from:'2024-10-28', evidence:{ baseline, expansion:{ passage:'Seniors aged 75 and above.', location, source_sha256:'b' } },
+      expression:{ op:'any', children:[{ op:'eq', field:'previously_eligible', value:true }, { op:'gte', field:'age_on_date', value:75 }] } },
+  } } }))
+  amendment = true
+  rows = [draft('reviewed')]
+  await expect(page.getByText('Amendment ready')).toBeVisible({ timeout:10000 })
+  await page.getByRole('link', { name:'Review amendment' }).click()
+  await expect(page.getByText('include everyone aged 75 or older')).toBeVisible()
+  await expect(page.getByText('Effective 2024-10-28')).toBeVisible()
+  await expect(page.getByRole('link', { name:/PIB release/ })).toHaveAttribute('href', location)
+  await expect(page.locator('main')).not.toContainText(/replay|Background/i)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('a failed extraction gives its reason and allows another try', async ({ page }) => {
+  await page.route('**/api/workspace', r => r.fulfill({ json: live(false) }))
+  await page.route('**/api/amendments', r => r.fulfill({ json: [draft('needs_review', 'effective date requires manual confirmation')] }))
+  await page.goto('/')
+  await expect(page.getByText('effective date requires manual confirmation')).toBeVisible()
+  await expect(page.getByRole('button', { name:'Read release' })).toBeEnabled()
+  await expect(page.locator('body')).not.toContainText(/SYN-|Historical replay/)
+})

@@ -12,6 +12,7 @@ import (
 	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/evalrun"
+	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/outreach"
@@ -44,37 +45,18 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	tests, err := read("internal/evalrun/testdata/tests.json")
+	a.tests, err = read("internal/evalrun/testdata/tests.json")
 	if err != nil {
 		return err
 	}
-	a.extractor = agent.Client{APIKey: "replay", Transport: agent.Replay(next), Archive: documents.Archive(dir)}
+	a.archive = documents.Archive(dir)
+	a.extractor = agent.Client{APIKey: "replay", Transport: agent.Replay(next), Archive: a.archive}
 	source := digest(excerpt)
-	draft := a.extractor.Extract(ctx, a.monitor, source)
+	draft := a.extractor.Extract(ctx, a.monitor, source, "")
 	if draft.Status != agent.Reviewed || draft.Candidate == nil {
 		return errors.New("unverified replay amendment")
 	}
-	// An approved replay may already have advanced main. In that case
-	// reference the immutable original parent rather than reseeding.
-	branch := "candidate/pmjay/" + draft.Candidate.EffectiveFrom + "-" + source
-	c, err := a.history.Candidate(ctx, branch)
-	if errors.Is(err, sql.ErrNoRows) {
-		raw, err := read("testdata/rules/old-policy.json")
-		if err != nil {
-			return err
-		}
-		baseline, err := policy.Parse(raw)
-		if err != nil {
-			return err
-		}
-		c.BaseCommit, err = a.history.Seed(ctx, "pmjay", baseline)
-		if err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	a.candidate, err = a.history.Propose(ctx, "pmjay", c.BaseCommit, source, *draft.Candidate, tests)
+	c, err := a.propose(ctx, source, *draft.Candidate)
 	if err != nil {
 		return err
 	}
@@ -83,11 +65,50 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 	if err := a.runner.Recover(ctx); err != nil {
 		return err
 	}
-	return a.openApproval(ctx, dir)
+	// Check the exact passage against the reviewed fixture.
+	reviewed, err := policy.Parse(next)
+	if err != nil {
+		return err
+	}
+	return a.openApproval(ctx, c, func(_ context.Context, e policy.Evidence) error {
+		if e != reviewed.Evidence["expansion"] {
+			return history.ErrPreview
+		}
+		return a.quoted(e)
+	})
 }
 
-func (a *API) workload(id string) impact.Workload {
-	c := a.candidate
+// propose commits a reviewed draft beside the synthetic baseline. An approved
+// amendment may already have advanced main. In that case reference the
+// immutable original parent rather than reseeding.
+func (a *API) propose(ctx context.Context, source string, p policy.Policy) (history.Candidate, error) {
+	c, err := a.history.Candidate(ctx, "candidate/pmjay/"+p.EffectiveFrom+"-"+source)
+	if errors.Is(err, sql.ErrNoRows) {
+		baseline, err := earlier()
+		if err != nil {
+			return c, err
+		}
+		if c.BaseCommit, err = a.history.Seed(ctx, "pmjay", baseline); err != nil {
+			return c, err
+		}
+	} else if err != nil {
+		return c, err
+	}
+	return a.history.Propose(ctx, "pmjay", c.BaseCommit, source, p, a.tests)
+}
+
+// earlier is the synthetic rule in force before the amendment, in both modes.
+func earlier() (policy.Policy, error) {
+	raw, err := ripple.Replay.ReadFile("testdata/rules/old-policy.json")
+	if err != nil {
+		return policy.Policy{}, err
+	}
+	return policy.Parse(raw)
+}
+
+func (a *API) workload(id string) impact.Workload { return a.workloadOf(a.current(), id) }
+
+func (a *API) workloadOf(c history.Candidate, id string) impact.Workload {
 	inputs := evalrun.Inputs{evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests, evalrun.CasesFile: a.cases}
 	pins := map[string]string{impact.EvaluatorFile: digest(a.evaluator)}
 	for k, v := range inputs {
