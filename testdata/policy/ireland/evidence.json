@@ -109,6 +109,24 @@
       "source": "commencement-2020-11",
       "location": "Commencement table, rows S. 5 and S. 6",
       "excerpt": "Not yet commenced. Commencement order required under s. 7(3)"
+    },
+    {
+      "id": "automatic-extension",
+      "source": "doh-release-2023",
+      "location": "Body, after the Minister's first statement, PDF page 2",
+      "excerpt": "children who turned 6 after 1 July 2023 will have their cards extended automatically by the HSE."
+    },
+    {
+      "id": "registration-still-needed",
+      "source": "doh-release-2023",
+      "location": "Notes, PDF page 4",
+      "excerpt": "If a child turned 6 before 1 July 2023, they would need to be registered for an Under 8s GP visit card."
+    },
+    {
+      "id": "eligibility-end",
+      "source": "doh-release-2023",
+      "location": "Notes, PDF page 3",
+      "excerpt": "Children will be eligible up to their 8th birthday."
     }
   ],
   "sources": [
@@ -190,7 +208,22 @@
       "url": "https://assets.hse.ie/media/documents/GP_Agreement_2023.pdf",
       "dated": "2023-07-03",
       "file": "gp-agreement-2023.pdf",
-      "sha256": "6ff1594603685671f80a07a3312e2575b37e5136347e1e72486835e7532aaf8b"
+      "sha256": "6ff1594603685671f80a07a3312e2575b37e5136347e1e72486835e7532aaf8b",
+      "text_file": "gp-agreement-2023.txt",
+      "text_sha256": "44f4e73685d640f2f608e734e639723be3b2c6bed8390958d01fcc2f6fa79c30"
+    },
+    {
+      "id": "doh-release-2023",
+      "title": "Minister for Health encourages families to register for free GP care for children aged 6 and 7",
+      "issuer": "Department of Health",
+      "publisher": "gov.ie",
+      "url": "https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/",
+      "dated": "2023-08-11",
+      "capture": "Printed to PDF from a web browser by the project owner; the page shows last updated 15 August 2023.",
+      "file": "doh-release-2023.pdf",
+      "sha256": "4f54b9a835c325bd49a6e5c94d469a6788955333f5cd549971467c5ccc7796cc",
+      "text_file": "doh-release-2023.txt",
+      "text_sha256": "5d87d184431599270711ef4805689ef1e76dfe9498fb096bf5e277e7505ac3b2"
     }
   ],
   "assumptions": [
@@ -200,9 +233,9 @@
       "description": "A child is under an age until the day of that birthday, and is no longer under it on the birthday."
     },
     {
-      "id": "existing-card",
+      "id": "birthday-on-cutover",
       "kind": "synthetic_assumption",
-      "description": "A child who already holds an under-six card needs no new registration to stay covered until age eight. No archived official source states this."
+      "description": "A child whose sixth birthday is 1 July 2023 has the card extended. The release covers birthdays before and after that day, not on it."
     },
     {
       "id": "residence",
@@ -213,15 +246,6 @@
       "id": "other-routes",
       "kind": "synthetic_assumption",
       "description": "Coverage through a medical card or another route is a simplified established fact on a synthetic record; its rules are not reconstructed."
-    }
-  ],
-  "not_archived": [
-    {
-      "title": "Minister for Health encourages families to register for free GP care for children aged 6 and 7",
-      "issuer": "Department of Health",
-      "url": "https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/",
-      "attempted_on": "2026-12-12",
-      "reason": "The site answered a direct download with HTTP 403, so there are no bytes, digest or passage for it."
     }
   ]
 }

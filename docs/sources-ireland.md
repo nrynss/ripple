@@ -3,7 +3,7 @@
 This note covers the evidence for Ripple's second scheme. The
 [evidence registry](../testdata/policy/ireland/evidence.json) lists each source,
 passage and SHA-256. The digests cover the whole archived file, retrieved on
-12 December 2026. Passages are quoted from those bytes. Nothing here can
+12 December 2026. Passages are quoted from those files. Nothing here can
 determine a real child's entitlement.
 
 ## The two versions
@@ -69,23 +69,34 @@ register before having a PPS number. The
 section 9.1, set registration of children aged 6 and 7 to start on 11 August
 2023. That agreement is dated 3 July 2023 and records the plan made then.
 
-**Automatic extension of existing under-six cards is not established by this
-evidence.** None of the archived sources states it. The Department of Health
-[release](https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/)
-named in the issue is reported in search summaries to say that current cards
-extend to a child's eighth birthday. Its site refused a direct download with
-HTTP 403 on 12 December 2026, so the release has no archived bytes, digest or
-quoted passage here. To close the gap, save the page from a browser, add the
-file to the registry with its digest, and replace the `existing-card`
-assumption with a citation.
+The Department of Health
+[release](https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/),
+published 11 August 2023 and last updated 15 August 2023, states the
+administrative arrangement for existing cards:
+
+> children who turned 6 after 1 July 2023 will have their cards extended
+> automatically by the HSE.
+
+It also says:
+
+> If a child turned 6 before 1 July 2023, they would need to be registered for
+> an Under 8s GP visit card.
+
+So a child under eight can be entitled and still need to register. The release
+does not say what happens when the sixth birthday is 1 July 2023 itself.
+
+gov.ie refused a direct download with HTTP 403. The archived
+[PDF](../testdata/policy/ireland/doh-release-2023.pdf) is a browser print of the
+page, saved by the project owner on 12 December 2026. Its digest identifies
+that file, not the bytes served by the site.
 
 ## Assumptions for the demonstration
 
 These are choices for synthetic data, not official rules.
 
 - **Age boundary:** a child stops being under an age on that birthday.
-- **Existing card:** an under-six card holder needs no new registration to
-  stay covered until eight.
+- **Birthday on the cut-over:** a child whose sixth birthday is 1 July 2023
+  has the card extended.
 - **Residence:** every synthetic child is ordinarily resident in the State.
 - **Other routes:** coverage through a medical card or another route is a flag
   on the synthetic record. Its rules are not evaluated.
@@ -95,8 +106,8 @@ These are choices for synthetic data, not official rules.
 The archive holds published legislation, an agreement and public service pages.
 It names office holders who made the instruments and gives institutional
 contact addresses. It holds no data about patients, children or applicants.
-The automated scan reads the raw files and cannot see compressed PDF text. The
-PDF's extracted text was checked by hand for email addresses and PPS numbers.
+The automated scan reads the archived files and the text extracted from each
+PDF.
 
 ## Audit offline
 
@@ -104,11 +115,15 @@ PDF's extracted text was checked by hand for email addresses and PPS numbers.
 go test ./testdata/policy/ireland
 ```
 
-The test checks every digest and finds each HTML passage in the text of its
-archived page. It cannot read the PDF, so it checks only the PDF's digest. To
-check that passage by hand, run this from the repository root and read section
-9.1.
+The test checks every digest and finds each passage in the archived page, or in
+the text extracted from a PDF. It does not repeat the extraction. To check that
+a text file matches its PDF, run this from the repository root. No output means
+they match with the same `pdftotext` version (26.11.0 here).
 
 ```sh
-pdftotext -layout testdata/policy/ireland/gp-agreement-2023.pdf -
+pdftotext -layout testdata/policy/ireland/doh-release-2023.pdf - | diff - testdata/policy/ireland/doh-release-2023.txt
+```
+
+```sh
+pdftotext -layout testdata/policy/ireland/gp-agreement-2023.pdf - | diff - testdata/policy/ireland/gp-agreement-2023.txt
 ```

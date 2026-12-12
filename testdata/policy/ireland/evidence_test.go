@@ -41,6 +41,10 @@ type source struct {
 	Dated     *string `json:"dated"`
 	File      string  `json:"file"`
 	Digest    string  `json:"sha256"`
+	// A PDF also has the output of "pdftotext -layout", because the standard
+	// library cannot extract it.
+	TextFile   string `json:"text_file"`
+	TextDigest string `json:"text_sha256"`
 }
 
 type registry struct {
@@ -102,7 +106,7 @@ func text(t *testing.T, page []byte) string {
 func TestSources(t *testing.T) {
 	r := load(t)
 	checkDate(t, r.Retrieved)
-	hosts := []string{"www.irishstatutebook.ie", "www2.hse.ie", "assets.hse.ie"}
+	hosts := []string{"www.irishstatutebook.ie", "www2.hse.ie", "assets.hse.ie", "www.gov.ie"}
 	listed := map[string]bool{".gitattributes": true, "evidence.json": true, "evidence_test.go": true}
 	ids := map[string]bool{}
 	for _, s := range r.Sources {
@@ -123,6 +127,15 @@ func TestSources(t *testing.T) {
 		if got := fmt.Sprintf("%x", sha256.Sum256(read(t, s.File))); got != s.Digest {
 			t.Errorf("%s: digest %s, want %s", s.ID, got, s.Digest)
 		}
+		if strings.HasSuffix(s.File, ".pdf") != (s.TextFile != "") {
+			t.Errorf("%s: exactly the PDF sources need a text file", s.ID)
+		}
+		if s.TextFile != "" {
+			listed[s.TextFile] = true
+			if got := fmt.Sprintf("%x", sha256.Sum256(read(t, s.TextFile))); got != s.TextDigest {
+				t.Errorf("%s: text digest %s, want %s", s.ID, got, s.TextDigest)
+			}
+		}
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -137,9 +150,9 @@ func TestSources(t *testing.T) {
 
 func TestCitations(t *testing.T) {
 	r := load(t)
-	files := map[string]string{}
+	files := map[string]source{}
 	for _, s := range r.Sources {
-		files[s.ID] = s.File
+		files[s.ID] = s
 	}
 	all := slices.Clone(r.Context)
 	for _, v := range r.Versions {
@@ -147,19 +160,20 @@ func TestCitations(t *testing.T) {
 	}
 	cited := map[string]bool{}
 	for _, c := range all {
-		file, ok := files[c.Source]
+		s, ok := files[c.Source]
 		if !ok || c.Location == "" || c.Excerpt == "" || len(c.Excerpt) > 300 {
 			t.Errorf("invalid citation %+v", c)
 			continue
 		}
 		cited[c.Source] = true
-		// The standard library cannot extract PDF text. The source note says
-		// how to check that passage by hand.
-		if strings.HasSuffix(file, ".pdf") {
-			continue
+		var page string
+		if s.TextFile != "" {
+			page = collapse(string(read(t, s.TextFile)))
+		} else {
+			page = text(t, read(t, s.File))
 		}
-		if !strings.Contains(text(t, read(t, file)), collapse(c.Excerpt)) {
-			t.Errorf("%s does not contain %q", file, c.Excerpt)
+		if !strings.Contains(page, collapse(c.Excerpt)) {
+			t.Errorf("%s does not contain %q", s.File, c.Excerpt)
 		}
 	}
 	for id := range files {
@@ -227,13 +241,18 @@ func TestNoPersonalData(t *testing.T) {
 	address := regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	public := []string{"cis@welfare.ie", "nmcu.cod@hse.ie", "pcrs.applications@hse.ie"}
 	for _, s := range load(t).Sources {
-		data := read(t, s.File)
-		if m := number.Find(data); m != nil {
-			t.Errorf("%s contains %q, shaped like a PPS number", s.File, m)
-		}
-		for _, m := range address.FindAllString(string(data), -1) {
-			if !slices.Contains(public, m) {
-				t.Errorf("%s contains address %q", s.File, m)
+		for _, file := range []string{s.File, s.TextFile} {
+			if file == "" {
+				continue
+			}
+			data := read(t, file)
+			if m := number.Find(data); m != nil {
+				t.Errorf("%s contains %q, shaped like a PPS number", file, m)
+			}
+			for _, m := range address.FindAllString(string(data), -1) {
+				if !slices.Contains(public, m) {
+					t.Errorf("%s contains address %q", file, m)
+				}
 			}
 		}
 	}
