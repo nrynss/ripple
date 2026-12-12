@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nrynss/ripple/internal/documents"
 )
 
 // serve answers the listing with the given IDs and each release with page(id).
@@ -384,4 +387,38 @@ func TestStorageFailureIsNotSuccess(t *testing.T) {
 		}
 		refresh(t, m, map[bool]int{false: 2, true: 1}[broken])
 	}
+}
+
+func TestUnwritableStoreIsNotTheSourcesFault(t *testing.T) {
+	ids, requests := []string{"1", "2"}, []string{}
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, article) }), nil)
+	good := m.archive
+	// A file where the directory should be fails for any user, even root.
+	bad := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(bad, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	failed := func(wantRequests int) {
+		t.Helper()
+		requests = nil
+		if _, err := m.Refresh(t.Context()); err == nil || errors.As(err, new(Incomplete)) {
+			t.Fatal(err)
+		}
+		if c := last(t, m); c.Outcome != Failed || c.Failed != 0 || len(requests) != wantRequests {
+			t.Fatalf("%+v %v", c, requests)
+		}
+	}
+	m.archive = documents.Archive(bad)
+	failed(1)
+	m.archive = good
+	for _, where := range []string{"", "WHEN NEW.source_url LIKE '%PRID%'"} {
+		if _, err := m.db.Writer().Exec(`CREATE TRIGGER full BEFORE INSERT ON monitor_state ` + where + ` BEGIN SELECT RAISE(FAIL,'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		failed(map[bool]int{true: 1, false: 2}[where == ""]) // stops at the first failure
+		if _, err := m.db.Writer().Exec(`DROP TRIGGER full`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh(t, m, 2)
 }

@@ -39,6 +39,12 @@ type Incomplete struct{ Err error }
 func (i Incomplete) Error() string { return "incomplete check: " + i.Err.Error() }
 func (i Incomplete) Unwrap() error { return i.Err }
 
+// storageError separates Ripple's own failures in fetch from the source's.
+type storageError struct{ err error }
+
+func (s storageError) Error() string { return "store source: " + s.err.Error() }
+func (s storageError) Unwrap() error { return s.err }
+
 func (l Limited) Error() string {
 	return fmt.Sprintf("the source was checked recently, retry in %s", l.RetryAfter)
 }
@@ -94,6 +100,8 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 	case c.Outcome == Review && err == nil:
 	case err == nil:
 		c.Outcome = OK
+	case run.Err() == nil && errors.As(err, new(storageError)):
+		c.Outcome = Failed
 	case c.SucceededAt.IsZero():
 		c.Outcome = Unavailable
 	case errors.As(err, new(Incomplete)):

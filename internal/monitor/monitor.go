@@ -94,7 +94,7 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	var etag, modified, previous string
 	err := m.db.Reader().QueryRowContext(ctx, `SELECT etag,last_modified,document_sha256 FROM monitor_state WHERE source_url=?`, key).Scan(&etag, &modified, &previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, "", err
+		return nil, "", storageError{err}
 	}
 	if !validETag.MatchString(etag) {
 		etag = ""
@@ -132,7 +132,9 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 		if etag == "" && modified == "" {
 			return nil, "", errors.New("unexpected unconditional 304")
 		}
-		body, err = m.archive.Read(previous)
+		if body, err = m.archive.Read(previous); err != nil {
+			return nil, "", storageError{err}
+		}
 		digest = previous
 	case http.StatusOK:
 		const limit = 4 << 20
@@ -141,7 +143,9 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 			return nil, "", errors.New("PIB response too large")
 		}
 		if err == nil {
-			digest, err = m.archive.Put(body)
+			if digest, err = m.archive.Put(body); err != nil {
+				return nil, "", storageError{err}
+			}
 		}
 		etag = res.Header.Get("ETag")
 		modified = res.Header.Get("Last-Modified")
@@ -155,7 +159,10 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	}
 	_, err = m.db.Writer().ExecContext(ctx, `INSERT OR REPLACE INTO monitor_state
  (source_url,etag,last_modified,checked_at,document_sha256) VALUES (?,?,?,?,?)`, key, etag, modified, m.clock().Format(time.RFC3339Nano), digest)
-	return body, digest, err
+	if err != nil {
+		return nil, "", storageError{err}
+	}
+	return body, digest, nil
 }
 
 func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
@@ -195,6 +202,9 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 		m.tried[id] = m.clock()
 		d := Document{Mode: m.mode, ID: id, URL: release(id), Status: Pending}
 		body, d.SHA256, err = m.fetch(ctx, d.URL)
+		if errors.As(err, new(storageError)) {
+			return changes, errors.Join(append(failures, err)...) // the rest would fail too
+		}
 		if err != nil {
 			c.Failed++
 			c.Remaining--
