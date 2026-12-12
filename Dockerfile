@@ -28,6 +28,8 @@ FROM go AS service
 RUN curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1_amd64.deb -o /tmp/z.deb \
     && echo "f9ce531f60cbd5df37996af9370e0171be96902a17ec2bdbd8d62038c354094f  /tmp/z.deb" | sha256sum -c - \
     && dpkg-deb -x /tmp/z.deb /
+# Compile the database engine's C code in a layer that source changes keep.
+RUN CGO_ENABLED=1 go build -mod=readonly -trimpath github.com/dolthub/doltlite-driver
 COPY fixtures.go ./
 COPY cmd/ripple/ cmd/ripple/
 COPY internal/ internal/
