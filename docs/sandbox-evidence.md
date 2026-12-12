@@ -40,8 +40,10 @@ changed how the runner saves the end of a run.
 
 ## Lost create reply
 
-In a separate test at 19:17, Sandcovery created a sandbox and the test discarded its reply before the
-runner saw it. Nothing asked Sandcovery to destroy it.
+In a separate test at 19:17, Sandcovery created a sandbox and the test discarded
+its reply before the runner saw it. Nothing asked Sandcovery to destroy it. This
+test was not repeated after the later fix, so it shows that Sandcovery enforces the
+lifetime. Offline tests cover how the final code blocks and unblocks.
 
 | Check | Result |
 |---|---|
