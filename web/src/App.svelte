@@ -2,6 +2,7 @@
   import { ArrowRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays } from '@lucide/svelte'
   import { loadAnswers, groups, type Group } from './fixtures'
   import evidence from '../../testdata/policy/evidence.json'
+  import Impact from './lib/impact/Impact.svelte'
   import Review from './lib/review/Review.svelte'
   import { review } from './lib/review/review'
 
@@ -21,12 +22,10 @@
   }
   let amendment = $state(loadReview())
   let request = $state(loadAnswers())
-  let filter = $state<Group | ''>('')
   let heading: HTMLHeadingElement
   function navigate() {
     route = current()
     if (route.id === 'inbox' || route.id === 'review') amendment = loadReview()
-    filter = ''
     heading.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }
@@ -89,6 +88,8 @@
           <section><p role="alert">Could not load the amendment.</p>
           <button class="action" onclick={() => amendment = loadReview()}>Reload review</button></section>
         {/await}
+      {:else if route.id === 'impact'}
+        <Impact answers={rows} />
       {:else if route.id === 'outreach'}
         <section>
           <div class="label"><span class="status">Draft only</span>AB PM-JAY</div>
@@ -100,12 +101,12 @@
         </section>
       {/if}
 
-      {#if route.id === 'inbox' || route.id === 'impact'}
+      {#if route.id === 'inbox'}
         {@const stats = (Object.keys(groups) as Group[]).map(key => ({ key, count: rows.filter(r => r.group === key).length }))}
         <section>
           <div class="row">
-            <h2>{route.id === 'inbox' ? 'Impact preview' : 'AB PM-JAY'}</h2>
-            {#if route.id === 'inbox'}<a href="#impact">View impact <ArrowRight size={17}/></a>{/if}
+            <h2>Impact preview</h2>
+            <a href="#impact">View impact <ArrowRight size={17}/></a>
           </div>
           <p>{rows.length} synthetic households · Expected outcomes</p>
           <div class="bar" aria-hidden="true">
@@ -117,24 +118,6 @@
             {/each}
           </dl>
         </section>
-        {#if route.id === 'impact'}
-          <section>
-            <div class="row">
-              <h2>Households</h2>
-              <select aria-label="Filter impact" bind:value={filter}>
-                <option value="">All groups</option>
-                {#each stats as stat}<option value={stat.key}>{groups[stat.key]}</option>{/each}
-              </select>
-            </div>
-            <ul>
-              {#each rows.filter(r => !filter || r.group === filter) as answer}
-                <li><strong>{answer.id}</strong><span>{answer.old} → {answer.new}</span>{groups[answer.group]}</li>
-              {:else}
-                <li>No households in this group.</li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
       {/if}
     {/if}
   {:catch}

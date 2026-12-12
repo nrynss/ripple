@@ -13,6 +13,7 @@ import (
 	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/history"
+	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/policy"
 )
 
@@ -51,7 +52,14 @@ func (a *API) openApproval(ctx context.Context, dir string) error {
 			return nil
 		},
 	}
-	return a.activator.Reconcile(ctx)
+	if err := a.activator.Reconcile(ctx); err != nil {
+		return err
+	}
+	id, err := a.activeRun(ctx)
+	if err != nil || id == "" {
+		return err
+	}
+	return impact.Apply(ctx, a.db, a.candidate.Scheme, a.workload(id))
 }
 
 type reviewState struct {
@@ -130,6 +138,15 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	if err != nil {
 		http.Error(w, "approval unavailable", 409)
 		return
+	}
+	if approval.Status == "active" {
+		// Finish publishing decisions even if the reviewer closes this tab.
+		applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if err := impact.Apply(applyCtx, a.db, c.Scheme, a.workload(approval.RunID)); err != nil {
+			http.Error(w, "approved, impact reconciliation pending", 503)
+			return
+		}
 	}
 	respond(w, 200, approval)
 }
