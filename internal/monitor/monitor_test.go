@@ -67,6 +67,10 @@ func TestReplayAcrossRestart(t *testing.T) {
 	if err != nil || len(history) != 1 || history[0].SHA256 != d.SHA256 {
 		t.Fatalf("%+v %v", history, err)
 	}
+	// The fixed clock gives all three times the same value.
+	if c := last(t, m); c.Outcome != OK || !c.StartedAt.Equal(now) || !c.FinishedAt.Equal(now) || !c.SucceededAt.Equal(now) {
+		t.Fatalf("%+v", c)
+	}
 	if _, err := New(t.Context(), Config{DB: m.db, Directory: dir, Transport: tr}); err == nil {
 		t.Fatal("mislabelled replay")
 	}

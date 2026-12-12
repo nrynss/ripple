@@ -184,11 +184,14 @@ func (m *Monitor) LastCheck(ctx context.Context) (*Check, error) {
 	if err != nil {
 		return nil, err
 	}
-	for text, t := range map[string]*time.Time{started: &c.StartedAt, finished: &c.FinishedAt, succeeded: &c.SucceededAt} {
-		if text == "" {
+	for _, v := range []struct {
+		text string
+		t    *time.Time
+	}{{started, &c.StartedAt}, {finished, &c.FinishedAt}, {succeeded, &c.SucceededAt}} {
+		if v.text == "" {
 			continue
 		}
-		if *t, err = time.Parse(time.RFC3339Nano, text); err != nil {
+		if *v.t, err = time.Parse(time.RFC3339Nano, v.text); err != nil {
 			return nil, err
 		}
 	}

@@ -95,6 +95,8 @@ for the same period, and one that cannot be understood is marked for manual read
 current day in India, so an empty listing overnight is normal. A release published
 after the last check before midnight there can be missed.
 
+See the [live results](monitoring.md) of 13 December 2026.
+
 Every distinct page is kept in the documents directory. PIB pages differ on each
 request, so expect about 0.2 MB per read and watch the disk.
 

@@ -1,0 +1,53 @@
+# Live monitoring results, 13 December 2026
+
+Recorded for [T8.3](https://github.com/nrynss/ripple/issues/51) with the built
+service in live mode and its default [limits](operations.md#check-the-official-source).
+It ran on loopback with no provider keys, a disposable reviewer and a new data
+directory. Times are in India, UTC+5:30.
+
+## A real release
+
+Scheduled checks from 00:56 read the official listing, which was empty until PIB
+published its first release of the day. The 03:57 check found it. No one asked for it.
+
+| | Listing | Release |
+|---|---|---|
+| Canonical URL | [allRel.aspx](https://www.pib.gov.in/allRel.aspx?lang=1&reg=3) | [PRID 2348952](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2348952&lang=1&reg=3) |
+| Document ID | None | `2348952` |
+| Published | Not applicable | 03:29 |
+| Retrieved | 05:03:24 | 03:57:06 |
+| SHA-256 of the page | `6028ed04ed09a00cbc7af92fca865a89b7bbea45deaf4002e571012d4a68aedb` | `51e5fc43c7ce848769d1f36751d2fedc7ecc8dbd205cfa454510c9b741c73dbb` |
+| SHA-256 of the text | Not applicable | `634caf23374e05a6bc85d1fd033f26aa14d2f79859cf6716cdae6dc39633fe7b` |
+| Status | `ok`, one release listed | `pending` |
+
+The listing column is the latest read. The release is about a trade agreement, so
+it only shows that monitoring works. No model was called and nothing was proposed.
+
+## Restarts
+
+| Time | What was done | Result |
+|---|---|---|
+| 05:02:11 | Restarted the service | Listing read, 0 new. The release was not read again. |
+| 05:02:19 | Asked for a check | 429 with `Retry-After: 53`. No request was sent. |
+| 05:03:24 | Restarted after marking the release as last read more than six hours earlier | Release read again, 0 new |
+
+The last read returned different bytes, with SHA-256
+`451cdc385a6d05366cd724f733418faa0f8ba6c91881d6e8d7280b7630d8c77c`, and the same
+text. It was stored as `duplicate`, so one `pending` release remained.
+
+## Inboxes
+
+In Chrome, the live inbox was labelled **Live** and showed "1 release listed · 0
+new", the last check time and the release. A separate replay workspace was labelled
+**Historical replay** and showed only the archived PM-JAY release. Replay also
+started and answered a check in a network namespace with only loopback.
+
+## What the real site does
+
+- Every page has the ETag `XXXXXXXX`. A request with that ETag returned the full page, so conditional reads save nothing today. Ripple ignores that value.
+- Page bytes differ on every read, so Ripple compares the extracted text.
+- The listing covers the current day in India and starts empty at midnight.
+
+Replacements, unavailable pages, extraction failures, 429 replies, cancellation and
+valid conditional reads are covered by offline tests of the
+[monitor](../internal/monitor) and the [service](../internal/httpapi/monitoring_test.go).
