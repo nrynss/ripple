@@ -27,7 +27,7 @@ func workspace(t *testing.T, dir string) (*API, *httptest.Server, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Reviewers: map[string]string{"alice": password, "bob": password}, Evaluator: []byte("offline-fixture")}
+	cfg := Config{DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Reviewers: map[string]string{"alice": password, "bob": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay}
 	a, err := Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)

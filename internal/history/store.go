@@ -89,6 +89,15 @@ func commit(ctx context.Context, tx *sql.Tx, message string) (string, error) {
 	return hash, err
 }
 
+// Empty reports whether main holds no approved policy.
+func (s *Store) Empty(ctx context.Context) (bool, error) {
+	var n int
+	err := s.onMain(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM policies").Scan(&n)
+	})
+	return n == 0, err
+}
+
 // Approved returns one scheme from main, independently of candidate edits.
 func (s *Store) Approved(ctx context.Context, scheme string) (policy, fixtures []byte, err error) {
 	err = s.onMain(ctx, func(tx *sql.Tx) error {

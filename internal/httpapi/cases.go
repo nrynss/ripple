@@ -32,6 +32,10 @@ type impactView struct {
 // An approval never grants access to a different reviewer's preview.
 func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	view, err := a.impactFor(r.Context(), u)
+	if errors.Is(err, noAmendment) {
+		http.Error(w, noAmendment.Error(), 404)
+		return
+	}
 	if err != nil {
 		status := 503
 		if errors.Is(err, impact.ErrUnverified) {
@@ -44,6 +48,9 @@ func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) 
 }
 
 func (a *API) impactFor(ctx context.Context, u Reviewer) (impactView, error) {
+	if !a.hasAmendment() {
+		return impactView{}, noAmendment
+	}
 	active, err := a.activeRun(ctx)
 	if err != nil {
 		return impactView{}, errors.New("unavailable")

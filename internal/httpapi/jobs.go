@@ -12,6 +12,7 @@ import (
 	"github.com/nrynss/keel/job"
 	"github.com/nrynss/keel/job/sqlitestore"
 	"github.com/nrynss/keel/stream"
+	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/policy"
 )
 
@@ -26,8 +27,8 @@ type Snapshot struct {
 	Counts   map[policy.Group]int `json:"counts,omitempty"`
 }
 
-func snapshot(rec job.Record) Snapshot {
-	s := Snapshot{RunID: rec.ID, Mode: "replay", Status: string(rec.Status), Stage: string(rec.Status), Revision: 6}
+func snapshot(rec job.Record, mode string) Snapshot {
+	s := Snapshot{RunID: rec.ID, Mode: mode, Status: string(rec.Status), Stage: string(rec.Status), Revision: 6}
 	switch rec.Status {
 	case job.StatusRunning:
 		s.Revision, s.Stage = 1, "starting"
@@ -64,6 +65,7 @@ func (s Snapshot) event() stream.Event {
 // public broker exposes only committed, allowlisted projections.
 type records struct {
 	*sqlitestore.Store
+	mode   string
 	broker *stream.Broker
 	active sync.WaitGroup
 }
@@ -72,7 +74,7 @@ func (s *records) SetProgress(ctx context.Context, rec job.Record) error {
 	if err := s.Store.SetProgress(ctx, rec); err != nil {
 		return err
 	}
-	s.broker.Publish(rec.ID, snapshot(rec).event())
+	s.broker.Publish(rec.ID, snapshot(rec, s.mode).event())
 	return nil
 }
 
@@ -85,7 +87,7 @@ func (s *records) Finish(ctx context.Context, rec job.Record) error {
 	if err := s.Store.Finish(ctx, rec); err != nil {
 		return err
 	}
-	s.broker.Publish(rec.ID, snapshot(rec).event())
+	s.broker.Publish(rec.ID, snapshot(rec, s.mode).event())
 	return nil
 }
 
@@ -99,6 +101,12 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND request_key=?`, user.Tenant, user.ID, key).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
+	}
+	if !a.hasAmendment() {
+		return "", noAmendment
+	}
+	if a.runner.Provider == nil {
+		return "", mcp.Unavailable("sandbox is not available")
 	}
 	// Start only enqueues the job. Do not allocate before committing its
 	// owner and idempotency binding. Close releases the worker on failure.
@@ -143,7 +151,7 @@ func (a *API) ownedRun(ctx context.Context, user Reviewer, id string) (Snapshot,
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return snapshot(rec), nil
+	return snapshot(rec, a.mode), nil
 }
 
 func (a *API) run(w http.ResponseWriter, r *http.Request, user Reviewer) {

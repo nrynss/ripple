@@ -14,6 +14,7 @@ import (
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/monitor"
+	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/internal/policy"
 )
 
@@ -47,9 +48,9 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	client := agent.Client{APIKey: "replay", Transport: agent.Replay(next), Archive: documents.Archive(dir)}
+	a.extractor = agent.Client{APIKey: "replay", Transport: agent.Replay(next), Archive: documents.Archive(dir)}
 	source := digest(excerpt)
-	draft := client.Extract(ctx, a.monitor, source)
+	draft := a.extractor.Extract(ctx, a.monitor, source)
 	if draft.Status != agent.Reviewed || draft.Candidate == nil {
 		return errors.New("unverified replay amendment")
 	}
@@ -74,7 +75,15 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 		return err
 	}
 	a.candidate, err = a.history.Propose(ctx, "pmjay", c.BaseCommit, source, *draft.Candidate, tests)
-	return err
+	if err != nil {
+		return err
+	}
+	a.translator = outreach.Replay()
+	a.runner.Provider = &impact.ReplayProvider{}
+	if err := a.runner.Recover(ctx); err != nil {
+		return err
+	}
+	return a.openApproval(ctx, dir)
 }
 
 func (a *API) workload(id string) impact.Workload {

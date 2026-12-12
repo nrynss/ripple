@@ -15,11 +15,14 @@ import (
 )
 
 // OpenServer keeps health available without any keys. The authenticated
-// workspace is opt-in, and runs entirely against the offline replay provider.
+// workspace is opt-in. Replay never receives the provider keys.
 func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	srv := NewServer(c)
 	if c.Reviewers == "" && c.Tenant == "" {
 		return srv, func() {}, nil
+	}
+	if c.Mode != httpapi.ModeReplay && c.Mode != httpapi.ModeLive {
+		return nil, nil, errors.New("RIPPLE_MODE must be replay or live")
 	}
 	var reviewers map[string]string
 	if json.Unmarshal([]byte(c.Reviewers), &reviewers) != nil {
@@ -47,7 +50,11 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 		h.Close()
 		return nil, nil, err
 	}
-	api, err := httpapi.Open(ctx, httpapi.Config{DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
+	var live httpapi.Live
+	if c.Mode == httpapi.ModeLive {
+		live = httpapi.Live{OpenCodeAPIKey: c.OpenCodeAPIKey, Sandcovery: c.Sandcovery}
+	}
+	api, err := httpapi.Open(ctx, httpapi.Config{Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
 	if err != nil {
 		db.Close()
 		h.Close()

@@ -14,7 +14,7 @@ func (a *API) draftOutreach(ctx context.Context, user Reviewer, runID, caseID, d
 	if _, err := a.ownedRun(ctx, user, runID); err != nil {
 		return outreach.Draft{}, err
 	}
-	return outreach.Review(ctx, a.db, outreach.Replay(), runID, caseID, decisionID, nil)
+	return outreach.Review(ctx, a.db, a.translator, runID, caseID, decisionID, nil)
 }
 
 func (a *API) outreach(w http.ResponseWriter, r *http.Request, user Reviewer) {
@@ -38,7 +38,7 @@ func (a *API) outreach(w http.ResponseWriter, r *http.Request, user Reviewer) {
 	if r.Pattern == "POST /api/runs/{id}/cases/{case}/outreach/approve" {
 		approval = &outreach.Approval{Digest: req.Digest, Reviewer: user.ID}
 	}
-	draft, err := outreach.Review(ctx, a.db, outreach.Replay(), id, caseID, req.DecisionID, approval)
+	draft, err := outreach.Review(ctx, a.db, a.translator, id, caseID, req.DecisionID, approval)
 	if err != nil {
 		http.Error(w, "draft unavailable or changed", 409)
 		return

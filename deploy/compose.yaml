@@ -10,6 +10,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      # Only replay works here until this file supplies the provider keys.
+      RIPPLE_MODE: ${RIPPLE_MODE:?Set replay or live}
       RIPPLE_TENANT: ${RIPPLE_TENANT:?Set a single tenant}
     volumes:
       - state:/data

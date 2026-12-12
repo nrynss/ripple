@@ -58,7 +58,7 @@ func open(t *testing.T, dir string, binary []byte) workspace {
 	check(t, err)
 	t.Cleanup(func() { db.Close() })
 	api, err := httpapi.Open(t.Context(), httpapi.Config{
-		History: h, DB: db, Directory: filepath.Join(dir, "archive"), Tenant: "isolated", Evaluator: binary,
+		History: h, DB: db, Directory: filepath.Join(dir, "archive"), Tenant: "isolated", Evaluator: binary, Mode: httpapi.ModeReplay,
 		Reviewers: map[string]string{"reviewer": password}, MCPTokens: map[string]string{"reviewer": token},
 	})
 	check(t, err)
@@ -114,7 +114,15 @@ func (w workspace) tool(name string, args map[string]string, dst any) {
 	if msg.Result.IsError || len(msg.Result.Content) != 1 {
 		w.Fatalf("tool %s failed", name)
 	}
-	check(w.T, json.Unmarshal([]byte(msg.Result.Content[0].Text), dst))
+	var envelope struct {
+		Mode   string
+		Result json.RawMessage
+	}
+	check(w.T, json.Unmarshal([]byte(msg.Result.Content[0].Text), &envelope))
+	if envelope.Mode != httpapi.ModeReplay {
+		w.Fatalf("tool %s lacks provenance", name)
+	}
+	check(w.T, json.Unmarshal(envelope.Result, dst))
 }
 
 func (w workspace) preview() history.ApprovalRequest {

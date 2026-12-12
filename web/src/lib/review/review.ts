@@ -31,7 +31,9 @@ export async function review(): Promise<Review> {
     },
   }
   if (!res.ok) throw new Error('Review unavailable')
-  return res.json()
+  const data = await res.json()
+  if (data.status === 'none') throw new Error('No amendment')
+  return data
 }
 
 export async function post(path: string, body?: unknown) {

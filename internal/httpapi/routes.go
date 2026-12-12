@@ -1,4 +1,4 @@
-// Package httpapi serves one tenant's synthetic replay workspace.
+// Package httpapi serves one tenant's workspace in either live or replay mode.
 package httpapi
 
 import (
@@ -13,11 +13,14 @@ import (
 
 	"github.com/nrynss/keel/job"
 	"github.com/nrynss/keel/job/sqlitestore"
+	"github.com/nrynss/keel/sandbox"
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/keel/stream"
+	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
+	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/web"
@@ -32,9 +35,19 @@ type Config struct {
 	MCPTokens         map[string]string
 	Reviewers         map[string]string
 	Evaluator         []byte
+	// Mode is ModeReplay or ModeLive and has no default.
+	Mode string
+	Live Live
 }
 
 type API struct {
+	mode             string
+	gapsMu           sync.Mutex // approval can hold mu for a long time
+	gaps             []Gap
+	sandbox          sandbox.Provider
+	stopRecovery     context.CancelFunc
+	extractor        agent.Client
+	translator       outreach.Translator
 	assistant        http.Handler
 	tenant           string
 	reviewers        map[string]string
@@ -55,15 +68,29 @@ var token = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 func Open(ctx context.Context, c Config) (*API, error) {
 	if !token.MatchString(c.Tenant) || len(c.Reviewers) == 0 || len(c.Evaluator) == 0 || len(c.Evaluator) > evalrun.MaxBytes || c.DB == nil || c.History == nil {
-		return nil, errors.New("invalid replay configuration")
+		return nil, errors.New("invalid workspace configuration")
+	}
+	if c.Mode != ModeReplay && c.Mode != ModeLive {
+		return nil, errors.New("mode must be replay or live")
+	}
+	if c.Mode == ModeReplay && (c.Live.OpenCodeAPIKey != "" || c.Live.Sandcovery.APIKey != "" || c.Live.Transport != nil) {
+		return nil, errors.New("replay mode takes no provider settings")
 	}
 	for id, secret := range c.Reviewers {
 		if !token.MatchString(id) || len(secret) < 16 {
 			return nil, errors.New("invalid reviewer configuration")
 		}
 	}
+	// Check the whole configuration before binding the data directory.
+	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, runner: &impact.Runner{DB: c.DB}}
+	if err := a.configureMCP(c.MCPTokens); err != nil {
+		return nil, err
+	}
 	if _, err := c.DB.Writer().ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspace_tenant (singleton INTEGER PRIMARY KEY CHECK(singleton=1),tenant TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,UNIQUE(tenant,reviewer,request_key));`); err != nil {
+		return nil, err
+	}
+	if err := bindMode(ctx, c); err != nil {
 		return nil, err
 	}
 	if _, err := c.DB.Writer().ExecContext(ctx, `INSERT OR IGNORE INTO workspace_tenant VALUES(1,?)`, c.Tenant); err != nil {
@@ -73,31 +100,26 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if err := c.DB.Reader().QueryRowContext(ctx, "SELECT tenant FROM workspace_tenant").Scan(&tenant); err != nil || tenant != c.Tenant {
 		return nil, errors.New("wrong workspace tenant")
 	}
-	a := &API{tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, runner: &impact.Runner{DB: c.DB, Provider: &impact.ReplayProvider{}}}
-	if err := a.configureMCP(c.MCPTokens); err != nil {
-		return nil, err
-	}
 	if err := outreach.Init(ctx, c.DB); err != nil {
 		return nil, err
 	}
-	if err := a.prepareReplay(ctx, c.Directory); err != nil {
-		return nil, err
+	prepare := func() error { return a.prepareLive(ctx, c.Directory, c.Live) }
+	if c.Mode == ModeReplay {
+		prepare = func() error { return a.prepareReplay(ctx, c.Directory) }
 	}
-	if err := a.runner.Recover(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.openApproval(ctx, c.Directory); err != nil {
+	if err := prepare(); err != nil {
 		return nil, err
 	}
 	store, err := sqlitestore.Open(ctx, sqlitestore.Config{DB: c.DB})
 	if err != nil {
 		return nil, err
 	}
-	a.records = &records{Store: store, broker: stream.New(stream.Config{})}
+	a.records = &records{Store: store, mode: a.mode, broker: stream.New(stream.Config{})}
 	a.jobs, err = job.Open(ctx, job.Config{Broker: stream.New(stream.Config{}), Store: a.records})
 	if err != nil {
 		return nil, err
 	}
+	a.recoverSandbox(ctx)
 	return a, nil
 }
 
@@ -106,6 +128,9 @@ func (a *API) Close() {
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
+	if a.stopRecovery != nil {
+		a.stopRecovery()
+	}
 	a.records.active.Wait()
 }
 
@@ -124,6 +149,7 @@ func handle(m *http.ServeMux, pattern string, h endpoint) {
 
 func (a *API) routes() *http.ServeMux {
 	m := http.NewServeMux()
+	handle(m, "GET /api/workspace", a.workspace)
 	handle(m, "GET /api/review", a.review)
 	handle(m, "GET /api/impact", a.impactSummary)
 	handle(m, "GET /api/runs/{id}/cases/{case}", a.caseDetail)
@@ -133,11 +159,21 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
-	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) { respond(w, 200, a.candidate) })
+	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) {
+		if !a.hasAmendment() {
+			http.Error(w, noAmendment.Error(), 404)
+			return
+		}
+		respond(w, 200, a.candidate)
+	})
 	handle(m, "POST /api/runs", func(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		id, err := a.start(r.Context(), u, r.Header.Get("Idempotency-Key"))
 		if err != nil {
-			http.Error(w, "preview unavailable", 503)
+			message := "preview unavailable"
+			if gap, ok := errors.AsType[mcp.Unavailable](err); ok {
+				message += ": " + gap.Error()
+			}
+			http.Error(w, message, 503)
 			return
 		}
 		respond(w, 202, map[string]string{"run_id": id})
