@@ -17,6 +17,7 @@ const (
 	Partial     = "partial"
 	Unavailable = "unavailable"
 	Interrupted = "interrupted"
+	Failed      = "failed" // Ripple could not store what it read
 )
 
 // Limits bounds requests to the source. Zero values impose no limit.
@@ -95,14 +96,16 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 		c.Outcome = OK
 	case c.SucceededAt.IsZero():
 		c.Outcome = Unavailable
-	default:
+	case errors.As(err, new(Incomplete)):
 		c.Outcome = Partial
+	case run.Err() != nil: // out of time while storing a result
+		c.Outcome = Partial
+		err = Incomplete{err}
+	default:
+		c.Outcome = Failed
 	}
 	if saved := m.save(ctx, c); saved != nil {
 		return changes, errors.Join(err, saved)
-	}
-	if c.Outcome == Partial {
-		err = Incomplete{err}
 	}
 	return changes, err
 }

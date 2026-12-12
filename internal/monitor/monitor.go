@@ -190,14 +190,14 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 	var failures []error
 	for _, id := range ids {
 		if err := pause(ctx, m.limits.Pause); err != nil {
-			return changes, errors.Join(append(failures, err)...)
+			return changes, Incomplete{errors.Join(append(failures, err)...)}
 		}
 		m.tried[id] = m.clock()
-		c.Remaining--
 		d := Document{Mode: m.mode, ID: id, URL: release(id), Status: Pending}
 		body, d.SHA256, err = m.fetch(ctx, d.URL)
 		if err != nil {
 			c.Failed++
+			c.Remaining--
 			failures = append(failures, fmt.Errorf("release %s: %w", id, err))
 			if errors.Is(err, errBackOff) {
 				break
@@ -212,8 +212,12 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 		if err != nil {
 			return changes, err
 		}
+		c.Remaining--
 	}
-	return changes, errors.Join(failures...)
+	if len(failures) != 0 {
+		return changes, Incomplete{errors.Join(failures...)}
+	}
+	return changes, nil
 }
 
 func (d Document) passage(body []byte) (string, time.Time, error) {

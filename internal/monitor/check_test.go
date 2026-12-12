@@ -258,6 +258,11 @@ func TestUnreadReleasesOutliveTheListing(t *testing.T) {
 	m.limits = Limits{Releases: 1, Recheck: time.Hour}
 	refresh(t, m, 1)
 	ids, now = nil, now.Add(2*time.Hour)
+	// The backlog also survives a restart.
+	m, err := New(t.Context(), Config{DB: m.db, Directory: string(m.archive), Transport: m.client.Transport, Clock: m.clock, Limits: m.limits})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var incomplete Incomplete
 	if _, err := m.Refresh(t.Context()); !errors.As(err, &incomplete) {
 		t.Fatal(err)
@@ -354,5 +359,29 @@ func TestCancelledCheckIsNeverLeftRunning(t *testing.T) {
 		if c, err := m.LastCheck(t.Context()); err != nil || c != nil && c.Outcome != Interrupted {
 			t.Fatal(c, err)
 		}
+	}
+}
+
+func TestStorageFailureIsNotSuccess(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		ids, requests := []string{"1", "2"}, []string{}
+		tr := serve(&ids, &requests, func(string) *http.Response { return response(200, article) })
+		if broken {
+			tr = func(*http.Request) (*http.Response, error) { return response(200, "<html>new layout"), nil }
+		}
+		m := open(t, t.TempDir(), tr, nil)
+		if _, err := m.db.Writer().Exec(`CREATE TRIGGER full BEFORE INSERT ON monitored_documents BEGIN SELECT RAISE(FAIL,'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Refresh(t.Context()); err == nil || errors.As(err, new(Incomplete)) {
+			t.Fatal(err)
+		}
+		if c := last(t, m); c.Outcome != Failed || !broken && c.Remaining != 2 {
+			t.Fatalf("%+v", c)
+		}
+		if _, err := m.db.Writer().Exec(`DROP TRIGGER full`); err != nil {
+			t.Fatal(err)
+		}
+		refresh(t, m, map[bool]int{false: 2, true: 1}[broken])
 	}
 }

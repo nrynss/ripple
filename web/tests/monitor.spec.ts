@@ -34,7 +34,7 @@ test('the live inbox shows the last check, its releases and a manual check', asy
   await expect(page.getByText('Official releases')).toHaveCount(0)
 })
 
-for (const [outcome, text] of [['unavailable', 'could not be read'], ['needs_review', 'manual check'], ['interrupted', 'interrupted']])
+for (const [outcome, text] of [['unavailable', 'could not be read'], ['needs_review', 'manual check'], ['interrupted', 'interrupted'], ['failed', 'Ask the operator']])
   test('the live inbox explains a check that was ' + outcome, async ({ page }) => {
     await live(page)
     await page.route('**/api/monitor', r => r.fulfill({ json: { ...source, documents:[], last_check:{ ...check, outcome } } }))

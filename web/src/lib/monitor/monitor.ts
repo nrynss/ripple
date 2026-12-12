@@ -39,6 +39,7 @@ export function outcome(s: Source) {
     case 'running': return 'Checking now'
     case 'unavailable': return 'The official listing could not be read'
     case 'needs_review': return 'The official listing could not be understood and needs a manual check'
+    case 'failed': return 'The check failed inside Ripple. Ask the operator to read the service log.'
     case 'interrupted': return 'The last check was interrupted'
   }
   const parts = [c.listed ? plural(c.listed, 'release') + ' listed' : 'No releases listed', c.found + ' new']

@@ -55,9 +55,10 @@ The schedule, the inbox and assistants share these [limits](../internal/httpapi/
 
 - One check at a time, and at least one minute between checks, including after a restart. `POST /api/monitor` returns 429 with `Retry-After` if it comes too soon.
 - 60 seconds per check, which stops early on shutdown.
-- 20 releases per check, one second apart. The rest wait for later checks, for up to three days after they leave the listing. Releases already read are read again after six hours.
+- 20 releases per check, one second apart. The rest wait for later checks, for up to three days after they leave the listing. Releases already read are read again after six hours while they stay on the listing. A revision made after that is not noticed.
 
-A check stops if PIB answers 429. A release that cannot be fetched is retried
+A check stops if PIB answers 429. If Ripple cannot store a result, for example on a full
+disk, the inbox says so and the service log has the reason. A release that cannot be fetched is retried
 for the same period, and one that cannot be understood is marked for manual reading. PIB lists only the
 current day in India, so an empty listing overnight is normal. A release published
 after the last check before midnight there can be missed.
