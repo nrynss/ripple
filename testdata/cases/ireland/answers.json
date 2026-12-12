@@ -1586,16 +1586,16 @@
   {
     "id": "SYN-IE-199",
     "synthetic": true,
-    "old": "ineligible",
-    "new": "ineligible",
+    "old": "eligible",
+    "new": "eligible",
     "group": "unchanged",
     "follow_up": "none"
   },
   {
     "id": "SYN-IE-200",
     "synthetic": true,
-    "old": "ineligible",
-    "new": "ineligible",
+    "old": "eligible",
+    "new": "eligible",
     "group": "unchanged",
     "follow_up": "none"
   }

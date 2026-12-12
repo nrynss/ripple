@@ -132,17 +132,23 @@ func TestDocumentedExamples(t *testing.T) {
 		group       string
 		followUp    string
 	}{
+		{1, "2018-08-11", false, false, "unchanged", "register"},
 		{4, "2017-08-12", false, false, "unchanged", "register"},
 		{5, "2017-08-12", true, false, "unchanged", "none"},
 		{7, "2017-08-11", false, false, "newly_eligible", "register"},
 		{8, "2017-08-11", true, false, "newly_eligible", "extended"},
 		{9, "2017-08-11", false, true, "unchanged", "none"},
+		{11, "2017-08-10", true, false, "newly_eligible", "extended"},
 		{17, "2017-07-01", true, false, "newly_eligible", "extended"},
 		{20, "2017-06-30", true, false, "newly_eligible", "register"},
+		{22, "2016-08-11", false, false, "newly_eligible", "register"},
 		{25, "2015-08-12", false, false, "newly_eligible", "register"},
 		{28, "2015-08-11", false, false, "unchanged", "none"},
+		{31, "2015-08-10", false, false, "unchanged", "none"},
 		{34, "", false, false, "unclear", "unclear"},
 		{36, "", false, true, "unchanged", "none"},
+		{199, "2017-08-11", true, true, "unchanged", "none"},
+		{200, "2017-06-30", true, true, "unchanged", "none"},
 	} {
 		c, a := cases[e.n-1], answers[e.n-1]
 		dob := ""

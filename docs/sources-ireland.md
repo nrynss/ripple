@@ -83,7 +83,14 @@ It also says:
 > an Under 8s GP visit card.
 
 So a child under eight can be entitled and still need to register. The release
-does not say what happens when the sixth birthday is 1 July 2023 itself.
+has no explicit rule for a sixth birthday on 1 July 2023 itself. Its notes do say:
+
+> Under 6s GP visit cards valid up to Saturday 1 July 2023, will be
+> automatically extended.
+
+This supports extending the card in that case, but does not settle it. Read
+literally, it could also cover cards that ended earlier, but the release says
+children who turned 6 before 1 July need to register.
 
 gov.ie refused a direct download with HTTP 403. The archived
 [PDF](../testdata/policy/ireland/doh-release-2023.pdf) is a browser print of the
@@ -96,7 +103,7 @@ These are choices for synthetic data, not official rules.
 
 - **Age boundary:** a child stops being under an age on that birthday.
 - **Birthday on the cut-over:** a child whose sixth birthday is 1 July 2023
-  has the card extended.
+  has the card extended. The notes quoted above support this but do not settle it.
 - **Residence:** every synthetic child is ordinarily resident in the State.
 - **Other routes:** coverage through a medical card or another route is a flag
   on the synthetic record. Its rules are not evaluated.
@@ -119,9 +126,10 @@ effect. Each input has a date of birth, or null if it is missing, and two flags:
 
 Eligibility and follow-up are separate answers. `follow_up` is one of:
 
-- `register`: the family must register for a card.
-- `extended`: the HSE extends the existing card automatically.
-- `none`: nothing is needed for a card.
+- `register`: the child would need to be registered to get this card.
+- `extended`: the existing card would be extended automatically.
+- `none`: no follow-up for this card. The child has one, is covered another way, or
+  is too old for it.
 - `unclear`: the date of birth is missing.
 
 | ID | Date of birth | Age | Under-six card | Other route | Old | New | Group | Follow-up |
@@ -137,15 +145,16 @@ Eligibility and follow-up are separate answers. `follow_up` is one of:
 | SYN-IE-028 | 2015-08-11 | 8 | no | no | ineligible | ineligible | unchanged | none |
 | SYN-IE-034 | missing | unknown | no | no | unknown | unknown | unclear | unclear |
 | SYN-IE-036 | missing | unknown | no | yes | eligible | eligible | unchanged | none |
+| SYN-IE-200 | 2017-06-30 | 6 | yes | yes | eligible | eligible | unchanged | none |
 
 Expect 98 newly eligible, 100 unchanged, two unclear and none losing eligibility.
-For follow-up, expect 104 to register, 16 extended, 78 with nothing to do and two
+For follow-up, expect 104 to register, 16 extended, 78 with no follow-up and two
 unclear. These counts describe the invented cases only. They say nothing about how
 many real families were affected.
 
 The [generator](../testdata/cases/ireland/generate.go) labels each cohort by hand.
 It never calls Ripple's rule engine or a model. The test works out each answer
-again from the published dates. To regenerate and check:
+again from the published dates and the assumptions above. To regenerate and check:
 
 ```sh
 (cd testdata/cases/ireland && go run .)

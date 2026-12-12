@@ -1388,15 +1388,15 @@
   {
     "id": "SYN-IE-199",
     "synthetic": true,
-    "date_of_birth": "2009-12-19",
-    "under_six_card": false,
-    "other_route": false
+    "date_of_birth": "2017-08-11",
+    "under_six_card": true,
+    "other_route": true
   },
   {
     "id": "SYN-IE-200",
     "synthetic": true,
-    "date_of_birth": "2009-12-19",
+    "date_of_birth": "2017-06-30",
     "under_six_card": true,
-    "other_route": false
+    "other_route": true
   }
 ]

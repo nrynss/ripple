@@ -93,7 +93,10 @@ func corpus() ([]child, []answer) {
 	fill("2017-07-02", 3, 12, extended)
 	fill("2017-06-30", -22, 30, underEight)
 	// The last child here was still under six when the card began in July 2015.
-	fill("2015-08-10", -103, 20, eightPlus)
+	fill("2015-08-10", -103, 19, eightPlus)
+	// Another route decides both answers, whatever happens to the card.
+	add("2017-08-11", true, true, "eligible", "eligible", "unchanged", "none")
+	add("2017-06-30", true, true, "eligible", "eligible", "unchanged", "none")
 	return cases, answers
 }
 
