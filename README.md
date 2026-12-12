@@ -42,4 +42,4 @@ The [integration and release checklist](docs/submission.md) distinguishes live d
 
 ## Development
 
-Use the [task index](docs/tasks.md) and [live board for project members](https://github.com/users/nrynss/projects/2/views/1). Check prerequisites, claim a Ready issue and mark it In progress. Link the PR, test the acceptance criteria and obtain independent review. Commit fixes and review again until clean. After merge, close the issue, update the board and check newly unblocked tasks. Keep credentials and private records out of source control and tests.
+Use the [task index](docs/tasks.md) and [live board for project members](https://github.com/users/nrynss/projects/2/views/1). Check prerequisites, claim a Ready issue and mark it In progress. Link the PR, test the acceptance criteria and obtain independent review. Commit fixes and review again until clean. After merge, close the issue, update the board and check newly unblocked tasks. Load credentials through the [keyring helper](docs/credentials.md). Keep them and private records out of source control and tests.

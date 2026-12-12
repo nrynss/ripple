@@ -11,7 +11,7 @@ Use Go 1.27.1 or compatible newer Go throughout the service, monitor, MCP server
 | `cmd/ripple` | Serve the embedded UI, HTTP routes, SSE, MCP and the polling worker |
 | `cmd/ripple-eval` | Standalone CLI for validate, test and compare, with JSON files in and out |
 | `internal/monitor` | Source adapters, scheduling, archived replay and deduplication |
-| `internal/agent` | Muse client, review prompts, schema checks and outreach templates |
+| `internal/agent` | SubQ Savant client, review prompts, schema checks and outreach templates |
 | `internal/policy` | Typed rule tree, validation, deterministic evaluation, trace and structural diff |
 | `internal/history` | DoltLite commits, branches, review and activation |
 | `internal/impact` | Keel workload specification, run manifests, results validation, historical decisions and holds |
@@ -24,7 +24,7 @@ Use Keel's sqlite, job, stream, wire, gate and throttle packages. Chaaya's Keel 
 
 Poll configured official listings using source-specific Go adapters. Use conditional HTTP reads where supported and allow manual refresh. Keep the original document under its SHA-256. Compare canonical URLs, document IDs and extracted text hashes. Ignore portal decoration changes, archive irrelevant documents and preserve both copies when a notification is replaced. Route extraction failures to review. Replay injects an archived response and controlled clock at this same adapter boundary.
 
-Call `muse-spark-1.3-contributor` through [OpenCode Go](https://opencode.ai/docs/go/) over HTTP. The OpenCode selection is `opencode-go/muse-spark-1.3-contributor`. Check account availability, training settings and quota. Keep paid overages off. Contributor permits training on submitted content. Send only public documents, field definitions, synthetic fixtures and generic templates. Keep all household data and individual decisions out of prompts.
+Call `subq-savant-1.4-free` through [OpenCode Go](https://opencode.ai/docs/go/) over HTTP. The OpenCode selection is `opencode-go/subq-savant-1.4-free`. It accepts up to 4 million tokens of context and is free during a limited promotion. Move to the paid version when it becomes available. Requests are not used for training, but the provider retains them and may review them for misuse. Send only public documents, field definitions, synthetic fixtures and generic templates. Keep all household data and individual decisions out of prompts.
 
 Classify relevant changes, extract the amended tree, review it against the document in a separate call, propose tests and draft templates. Bound repair attempts. Validate JSON types, allowed fields, operators, tree depth and literal citations locally. A failed review leaves a visible draft. Model cost scales with amendments, independently of household count.
 
@@ -75,7 +75,7 @@ Keep the reusable execution code in [Keel](https://github.com/nrynss/keel). Ripp
 | [#112](https://github.com/nrynss/keel/issues/112) | `github.com/nrynss/keel/sandbox/sandcovery` implements that contract using net/http against the [REST API](https://www.sandcovery.com/docs/api) and [OpenAPI document](https://www.sandcovery.com/openapi.json). Inject credentials and transport. Test transfers, streams, errors and inspection by ID with httptest. |
 | [#113](https://github.com/nrynss/keel/issues/113) | A generic file-processing example demonstrates the provider alone and integration with existing Keel packages. The offline path uses a fake and verifies output and cleanup. Explain how to opt into a billable live run. |
 
-Keep the Keel packages independent of case records, policy formats, database drivers and UI details. The provider needs no application framework. Combine private artifacts in mediastore, gated requests and cost reservations when a reliable upper bound is available. Track provider units separately from Muse consumption and distinguish estimates from confirmed charges.
+Keep the Keel packages independent of case records, policy formats, database drivers and UI details. The provider needs no application framework. Combine private artifacts in mediastore, gated requests and cost reservations when a reliable upper bound is available. Track provider units separately from model usage and distinguish estimates from confirmed charges.
 
 ## Sandcovery run
 
@@ -103,7 +103,7 @@ Expose list_monitored_schemes, check_for_updates, list_pending_amendments, get_a
 - [ ] Open both databases in one service build, branch, diff, merge, reopen and recover a stopped activation. Confirm the evaluator builds separately without cgo.
 - [ ] Exercise cancellation during transfer and execution, failed destruction and restart recovery. Check for duplicate execution, leaked resources and sensitive event payloads.
 - [ ] Run the evaluator in a fresh sandbox, retrieve its JSON and verify destruction. Repeat offline and compare verdicts.
-- [ ] Test Muse on nested exceptions, missing dates and unsupported clauses. Verify no household data reaches external services.
+- [ ] Test SubQ Savant on nested exceptions, missing dates and unsupported clauses. Verify no household data reaches external services.
 - [ ] Test ages 69 and 70, a prior eligible person with missing age, and a missing age without prior coverage. The [PM-JAY expansion](https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2116209&lang=2&reg=48) supplements the [earlier criteria](https://www.pib.gov.in/PressReleasePage.aspx?PRID=1576128&lang=2&reg=48). Do not model the baseline as a single income threshold.
 - [ ] For the optional [APY amendment](https://egazette.gov.in/WriteReadData/2022/238023.pdf#page=2), distinguish new applicants from pre-October 2022 subscribers. Test both sides of the cutoff.
 - [ ] Replay twice without duplicate work. Test unavailable tools, a changed candidate, rejected approval, delayed activation and missing sandbox results.
