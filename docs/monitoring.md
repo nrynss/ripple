@@ -28,7 +28,7 @@ it only shows that monitoring works. No model was called and nothing was propose
 | Time | What was done | Result |
 |---|---|---|
 | 05:02:11 | Restarted the service | Listing read, 0 new. The release was not read again. |
-| 05:02:19 | Asked for a check | 429 with `Retry-After: 53`. No request was sent. |
+| Seconds later | Asked for a check | 429 with `Retry-After: 53`. No request was sent. |
 | 05:03:24 | Restarted after marking the release as last read more than six hours earlier | Release read again, 0 new |
 
 The last read returned different bytes, with SHA-256

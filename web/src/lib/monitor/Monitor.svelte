@@ -67,7 +67,7 @@
 
 <style>
   ul { list-style:none; margin:20px 0 0; padding:0 }
-  li { padding:14px 0; border-top:1px solid #e3eaea; overflow-wrap:anywhere }
+  li { display:block; padding:14px 0; border-top:1px solid #e3eaea; overflow-wrap:anywhere }
   li span { display:block; font-size:14px }
   li p { margin:6px 0 0 }
 </style>
