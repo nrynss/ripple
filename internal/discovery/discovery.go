@@ -39,6 +39,18 @@ type Resolver struct {
 	Trusted []Provider
 	// Transport is a credential-free registry transport. Nil uses net/http.
 	Transport http.RoundTripper
+	// Clock checks the age of registry observations. Nil uses time.Now.
+	Clock func() time.Time
+}
+
+// Wellknown's live window includes a successful check exactly 24 hours ago.
+func (r Resolver) fresh(lastOK time.Time) bool {
+	now := r.Clock
+	if now == nil {
+		now = time.Now
+	}
+	age := now().Sub(lastOK)
+	return !lastOK.IsZero() && age >= 0 && age <= 24*time.Hour
 }
 
 type Attempt struct {
@@ -177,8 +189,11 @@ func (r Resolver) inspect(ctx context.Context, client *http.Client, cap Capabili
 	if err := get(ctx, client, base+"/status", &s); err != nil {
 		return nil, failure(err)
 	}
-	if s.ID != c.ID || s.Handle != c.Handle || s.Status != "live" || s.LastOKAt.IsZero() {
+	if s.ID != c.ID || s.Handle != c.Handle || s.Status != "live" {
 		return nil, "no matching live observation"
+	}
+	if !r.fresh(s.LastOKAt) {
+		return nil, "observation outside live window"
 	}
 	trustedEndpoint := false
 	for _, ep := range s.Endpoints {
@@ -209,6 +224,10 @@ func (r Resolver) inspect(ctx context.Context, client *http.Client, cap Capabili
 	}
 	if !found {
 		return nil, "missing tool"
+	}
+	// Status may expire while fetching the tool declaration.
+	if !r.fresh(s.LastOKAt) {
+		return nil, "observation outside live window"
 	}
 	return &Selection{p, c.ID, t.Current.Hash, s.LastOKAt}, "live approved endpoint and compatible schema"
 }

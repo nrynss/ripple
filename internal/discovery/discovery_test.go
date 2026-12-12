@@ -18,7 +18,8 @@ func (f transport) RoundTrip(req *http.Request) (*http.Response, error) { return
 func fixture(t *testing.T, cap Capability, from, to string) Resolver {
 	t.Helper()
 	p := Provider{cap, "demo", "https://translation.example.org/mcp", string(cap)}
-	return Resolver{Trusted: []Provider{p}, Transport: transport(func(req *http.Request) (*http.Response, error) {
+	now := time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)
+	return Resolver{Trusted: []Provider{p}, Clock: func() time.Time { return now }, Transport: transport(func(req *http.Request) (*http.Response, error) {
 		if req.Method != "GET" || req.Body != nil || len(req.Header) != 1 || req.Header.Get("Accept") != "application/json" {
 			t.Fatalf("unexpected registry request")
 		}
@@ -59,6 +60,40 @@ func TestDiscovery(t *testing.T) {
 		if calls != 1 || result.Selected == nil || result.Fallback != "" || result.Selected.RecordID != "ag_demo" || len(result.Selected.SurfaceSHA256) != 64 || result.Selected.LastOK.IsZero() || len(result.Attempts) != 3 || result.Attempts[0].Reason != "unavailable" || result.Attempts[1].Reason != "unapproved destination" {
 			t.Fatalf("unexpected result %+v", result)
 		}
+	}
+}
+
+func TestLiveWindow(t *testing.T) {
+	observed := time.Date(2026, 12, 12, 12, 28, 3, 638000000, time.UTC)
+	for _, tc := range []struct {
+		name         string
+		age, elapsed time.Duration
+		allowed      bool
+	}{
+		{"future", -time.Nanosecond, 0, false},
+		{"now", 0, 0, true},
+		{"boundary", 24 * time.Hour, 0, true},
+		{"expired", 24*time.Hour + time.Nanosecond, 0, false},
+		{"expires during lookup", 24 * time.Hour, time.Nanosecond, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := fixture(t, Translate, "", "")
+			now := observed.Add(tc.age)
+			r.Clock = func() time.Time {
+				current := now
+				now = now.Add(tc.elapsed)
+				return current
+			}
+			calls := 0
+			got := r.Use(t.Context(), Translate, func(context.Context, Provider) error { calls++; return nil })
+			if tc.allowed {
+				if calls != 1 || got.Selected == nil || got.Fallback != "" {
+					t.Fatalf("expected one invocation, got %d, %+v", calls, got)
+				}
+			} else if calls != 0 || got.Selected != nil || got.Fallback != ManualTranslation || got.Attempts[len(got.Attempts)-1].Reason != "observation outside live window" {
+				t.Fatalf("expected refusal, got %d calls, %+v", calls, got)
+			}
+		})
 	}
 }
 
