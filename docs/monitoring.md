@@ -5,6 +5,10 @@ service in live mode and its default [limits](operations.md#check-the-official-s
 It ran on loopback with no provider keys, a disposable reviewer and a new data
 directory. Times are in India, UTC+5:30.
 
+The service was restarted several times that night for new builds. Commit `f8723db`
+ran from 01:27 and found the release. Commit `14ca4c4`, which added the gap between
+single reads and the wait after a 429, ran the restart checks below.
+
 ## A real release
 
 Scheduled checks from 00:56 read the official listing, which was empty until PIB
@@ -20,7 +24,7 @@ published its first release of the day. The 03:57 check found it. No one asked f
 | SHA-256 of the text | Not applicable | `634caf23374e05a6bc85d1fd033f26aa14d2f79859cf6716cdae6dc39633fe7b` |
 | Status | `ok`, one release listed | `pending` |
 
-The listing column is the latest read. The release is about a trade agreement, so
+The listing column is the read at 05:03:24. The release is about a trade agreement, so
 it only shows that monitoring works. No model was called and nothing was proposed.
 
 ## Restarts

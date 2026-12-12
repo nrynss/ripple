@@ -294,6 +294,9 @@ func (a *API) readRelease(ctx, save context.Context, id, release, effectiveFrom 
 		return agent.Result{Status: agent.NeedsReview, Stage: stage, Reason: reason}
 	}
 	d, err := a.monitor.Release(ctx, release)
+	if _, limited := errors.AsType[monitor.Limited](err); limited {
+		return fail("source", "the official site asked for fewer requests, so try again in 10 minutes or more")
+	}
 	if err != nil || d.Status != monitor.Pending {
 		return fail("source", "the official release could not be read")
 	}

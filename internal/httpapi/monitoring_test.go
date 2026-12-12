@@ -13,6 +13,9 @@ import (
 	"github.com/nrynss/ripple/internal/monitor"
 )
 
+// Fake sites need no pacing. TestSingleReadsArePaced in the monitor covers it.
+func init() { liveLimits.Single = 0 }
+
 // pib stands in for the official site with one release.
 type pib struct{ calls atomic.Int32 }
 
@@ -116,4 +119,31 @@ func TestFailedCheckReturnsNoOldResult(t *testing.T) {
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	request(t, s, "alice", "POST", "/api/monitor", "check", "", 503)
+}
+
+type refusing struct{ calls atomic.Int32 }
+
+func (r *refusing) RoundTrip(*http.Request) (*http.Response, error) {
+	r.calls.Add(1)
+	return &http.Response{StatusCode: 429, Header: http.Header{}, Body: http.NoBody}, nil
+}
+
+func TestReviewerIsToldToWait(t *testing.T) {
+	site := &refusing{}
+	a, err := openMode(t, t.TempDir(), ModeLive, Live{Transport: site, OpenCodeAPIKey: "model-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(a.Handler())
+	defer s.Close()
+	for _, key := range []string{"one", "two"} {
+		request(t, s, "alice", "POST", "/api/amendments", key, ask, 202)
+		if e := settled(t, s); !strings.Contains(e.Reason, "asked for fewer requests") {
+			t.Fatalf("%+v", e)
+		}
+	}
+	request(t, s, "alice", "POST", "/api/monitor", "check", "", 429)
+	if site.calls.Load() != 1 {
+		t.Fatal("sent a request during the back-off", site.calls.Load())
+	}
 }

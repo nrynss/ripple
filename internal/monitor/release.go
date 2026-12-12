@@ -24,6 +24,9 @@ func (m *Monitor) Release(ctx context.Context, id string) (Document, error) {
 	body, digest, err := m.fetch(ctx, d.URL)
 	m.nextSingle = time.Now().Add(m.limits.Single)
 	m.backOff(err)
+	if errors.Is(err, errBackOff) {
+		return Document{}, errors.Join(err, Limited{max(time.Until(m.quiet), 0)})
+	}
 	if err != nil {
 		return Document{}, err
 	}
