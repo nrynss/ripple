@@ -1,0 +1,7 @@
+{
+  "results": [
+    {"id":"ag_idle","handle":"idle","status":"unavailable","protocols":["mcp"]},
+    {"id":"ag_other","handle":"other","status":"live","protocols":["mcp"],"primaryEndpointUrl":"https://translation.example.org.invalid/mcp"},
+    {"id":"ag_demo","handle":"demo","status":"live","protocols":["mcp"],"primaryEndpointUrl":"https://translation.example.org/mcp"}
+  ]
+}

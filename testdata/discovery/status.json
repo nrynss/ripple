@@ -1,0 +1,10 @@
+{
+  "id":"ag_demo",
+  "handle":"demo",
+  "status":"live",
+  "lastOkAt":"2026-12-12T12:28:03.638Z",
+  "toolSurface":{"endpointId":"ep_demo","hash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+  "endpoints":[
+    {"id":"ep_demo","url":"https://translation.example.org/mcp","type":"mcp_streamable_http","auth":{"authRequired":false},"tls":{"chainValid":true,"hostMatches":true}}
+  ]
+}
