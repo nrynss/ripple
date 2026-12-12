@@ -84,9 +84,11 @@ The schedule, the inbox and assistants share these [limits](../internal/httpapi/
 - 20 releases per check, one second apart. The rest wait for later checks, for up to three days after they leave the listing. Releases already read are read again after six hours while they stay on the listing. A revision made after that is not noticed.
 
 [Reading one release](#draft-a-live-amendment) for an amendment does not count towards
-these limits. It is a single page that a reviewer asked for, and it waits for a running check.
+these limits. It is a single page that a reviewer asked for. It waits for a running check, and
+for three seconds after the last such read.
 
-A check stops if PIB answers 429. If Ripple cannot store a page or result,
+If PIB answers 429, the check stops and Ripple sends nothing more for 10 minutes,
+including single releases. A restart ends that wait. If Ripple cannot store a page or result,
 the inbox says the check failed and the service log has the reason. On a completely full
 disk the inbox may keep an older status, so read the log if its time stops changing. A release that cannot be fetched is retried
 for the same period, and one that cannot be understood is marked for manual reading. PIB lists only the

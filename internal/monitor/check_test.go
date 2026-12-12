@@ -448,6 +448,7 @@ func TestCitedReleaseStaysPending(t *testing.T) {
 		{"same bytes", article}, {"new presentation", article + "<footer>1</footer>"}, {"error page", "<html>down"},
 		{"recovery", article + "<footer>2</footer>"}, {"revision", revised}, {"error page again", "<html>down"},
 		{"restored", article}, {"revised again", revised}, {"restored with new bytes", article + "<footer>3</footer>"},
+		{"revised once more", revised}, {"restored to the first bytes", article},
 	} {
 		body = step.body
 		if _, err := m.Refresh(t.Context()); err != nil {
@@ -460,8 +461,8 @@ func TestCitedReleaseStaysPending(t *testing.T) {
 		t.Fatal("cited another copy", d.SHA256, err)
 	}
 	// A later parser might fail on bytes that were readable before.
-	if _, err := m.record(t.Context(), nil, Document{ID: "123", URL: cited.URL, SHA256: cited.SHA256, Status: Review}); err != nil {
-		t.Fatal(err)
+	if changes, err := m.record(t.Context(), nil, Document{ID: "123", URL: cited.URL, SHA256: cited.SHA256, Status: Review}); err != nil || len(changes) != 0 {
+		t.Fatal(changes, err)
 	}
 	check("parser change")
 }
@@ -494,6 +495,49 @@ func TestReleaseIsOutsideTheLimit(t *testing.T) {
 		t.Fatal("a release read changed the schedule or the last check")
 	}
 	if _, err := m.Refresh(t.Context()); !errors.As(err, new(Limited)) {
+		t.Fatal(err)
+	}
+}
+
+func TestSingleReadsArePaced(t *testing.T) {
+	var ids, requests []string
+	status := 200
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(status, article) }), nil)
+	m.limits = Limits{Single: 100 * time.Millisecond, BackOff: time.Hour}
+	started := time.Now()
+	for range 3 {
+		if _, err := m.Release(t.Context(), "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(started); took < 200*time.Millisecond {
+		t.Fatal("reads were not spaced", took)
+	}
+	// The gap does not hold up checks.
+	refresh(t, m, 0)
+	status = 429
+	if _, err := m.Release(t.Context(), "1"); !errors.Is(err, errBackOff) {
+		t.Fatal(err)
+	}
+	sent := len(requests)
+	if _, err := m.Release(t.Context(), "1"); !errors.As(err, new(Limited)) {
+		t.Fatal(err)
+	}
+	if _, err := m.Refresh(t.Context()); !errors.As(err, new(Limited)) || len(requests) != sent {
+		t.Fatal("sent a request after a 429", err)
+	}
+	// A 429 during a check holds single reads too.
+	m.quiet, m.next, ids = time.Time{}, time.Time{}, []string{"2"}
+	if _, err := m.Refresh(t.Context()); !errors.Is(err, errBackOff) {
+		t.Fatal(err)
+	}
+	if _, err := m.Release(t.Context(), "1"); !errors.As(err, new(Limited)) {
+		t.Fatal(err)
+	}
+	m.quiet, m.nextSingle = time.Time{}, time.Now().Add(time.Hour)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := m.Release(ctx, "1"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 }

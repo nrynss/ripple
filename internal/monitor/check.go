@@ -27,6 +27,8 @@ type Limits struct {
 	Releases int           // releases read per check, with the rest left for later
 	Pause    time.Duration // gap between release requests
 	Recheck  time.Duration // how long a successfully read release is left alone
+	Single   time.Duration // gap after a release that a person asked for
+	BackOff  time.Duration // how long to send nothing after the source answers 429
 }
 
 // Limited reports that a check is running or finished too recently.
@@ -92,6 +94,7 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 	}
 	changes, err := m.refresh(run, &c)
 	m.next = time.Now().Add(m.limits.Interval)
+	m.backOff(err)
 	c.Found = len(changes)
 	c.FinishedAt = m.clock()
 	switch {
@@ -116,6 +119,39 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 		return changes, errors.Join(err, saved)
 	}
 	return changes, err
+}
+
+// backOff holds every request, scheduled or not, if the source asked for fewer.
+func (m *Monitor) backOff(err error) {
+	if errors.Is(err, errBackOff) && m.limits.BackOff > 0 {
+		m.quiet = time.Now().Add(m.limits.BackOff)
+		if m.quiet.After(m.next) {
+			m.next = m.quiet
+		}
+	}
+}
+
+// turn takes the busy lock for a single release once the gap after the one
+// before has passed. It waits without the lock, so checks can still run.
+func (m *Monitor) turn(ctx context.Context) error {
+	for {
+		select {
+		case m.busy <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		quiet, gap := time.Until(m.quiet), time.Until(m.nextSingle)
+		if quiet <= 0 && gap <= 0 {
+			return nil
+		}
+		<-m.busy
+		if quiet > 0 {
+			return Limited{quiet}
+		}
+		if err := pause(ctx, gap); err != nil {
+			return err
+		}
+	}
 }
 
 func stamp(t time.Time) string {

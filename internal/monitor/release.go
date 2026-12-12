@@ -9,20 +9,21 @@ import (
 
 // Release reads one official release by its PIB number, for an amendment that
 // has left the current listing. It returns the pending record of that text.
-// One page that a person asked for does not count towards the limits on checks,
-// but it never runs alongside one.
+// One page that a person asked for does not count towards the limit on checks.
+// It has its own shorter gap, never runs alongside a check, and returns Limited
+// while the source wants fewer requests.
 func (m *Monitor) Release(ctx context.Context, id string) (Document, error) {
 	if m.mode != Live || !prid.MatchString(id) {
 		return Document{}, errExtract
 	}
-	select {
-	case m.busy <- struct{}{}:
-		defer func() { <-m.busy }()
-	case <-ctx.Done():
-		return Document{}, ctx.Err()
+	if err := m.turn(ctx); err != nil {
+		return Document{}, err
 	}
+	defer func() { <-m.busy }()
 	d := Document{Mode: m.mode, ID: id, URL: release(id), Status: Pending}
 	body, digest, err := m.fetch(ctx, d.URL)
+	m.nextSingle = time.Now().Add(m.limits.Single)
+	m.backOff(err)
 	if err != nil {
 		return Document{}, err
 	}
@@ -51,7 +52,7 @@ func (m *Monitor) find(ctx context.Context, where string, args ...any) (Document
 	d := Document{Mode: m.mode}
 	var published, discovered string
 	err := m.db.Reader().QueryRowContext(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status
- FROM monitored_documents WHERE mode=? AND `+where+` ORDER BY rowid LIMIT 1`, append([]any{m.mode}, args...)...).
+ FROM monitored_documents WHERE mode=? AND `+where+` ORDER BY julianday(discovered_at),rowid LIMIT 1`, append([]any{m.mode}, args...)...).
 		Scan(&d.ID, &d.URL, &d.SHA256, &d.TextSHA256, &d.Text, &published, &discovered, &d.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, errExtract

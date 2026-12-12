@@ -32,7 +32,7 @@ test('the live inbox shows the last check, its releases and a manual check', asy
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(button).toBeEnabled()
   await button.click()
-  await expect(page.getByRole('alert')).toContainText('less than a minute ago')
+  await expect(page.getByRole('alert')).toContainText('cannot be checked again yet')
   await page.locator('nav a').nth(1).click()
   await expect(page.getByText('Official releases')).toHaveCount(0)
 })

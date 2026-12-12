@@ -52,8 +52,10 @@ type Monitor struct {
 	busy    chan struct{}
 	limits  Limits
 	// The holder of busy owns these.
-	next  time.Time
-	tried map[string]time.Time
+	next       time.Time // earliest next check
+	nextSingle time.Time // earliest next release read on request
+	quiet      time.Time // no requests at all before this
+	tried      map[string]time.Time
 }
 
 func New(ctx context.Context, c Config) (*Monitor, error) {
@@ -291,15 +293,29 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 	} else {
 		// A repeat of identical bytes moves to the end as the newest row. An
 		// amendment may cite a pending row, so readable text is replaced only by
-		// readable text, which is pending again.
-		if _, err = tx.ExecContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?)`, d.Mode, d.ID, d.SHA256, d.Status == Pending); err != nil {
+		// readable text, which is pending again and keeps its first sighting.
+		var first string
+		var readable bool
+		err = tx.QueryRowContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?) RETURNING discovered_at,passage<>''`, d.Mode, d.ID, d.SHA256, d.Status == Pending).Scan(&first, &readable)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return changes, err
 		}
+		if readable {
+			if d.DiscoveredAt, err = time.Parse(time.RFC3339Nano, first); err != nil {
+				return changes, err
+			}
+		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
 		d.Mode, d.ID, d.URL, d.SHA256, d.TextSHA256, d.Text, d.PublishedAt.Format(time.RFC3339Nano), d.DiscoveredAt.Format(time.RFC3339Nano), d.Status)
 	if err != nil {
 		return changes, err
+	}
+	// A page that was readable before is kept, even if its bytes no longer parse.
+	if n, err := res.RowsAffected(); err != nil {
+		return changes, err
+	} else if n == 0 {
+		known = true
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND document_id=?`, d.Mode, d.ID); err != nil {
 		return changes, err

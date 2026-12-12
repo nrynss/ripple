@@ -20,7 +20,7 @@
     try {
       const next = await check()
       if (next) data = next
-      else note = 'A check is running or finished less than a minute ago.'
+      else note = 'The source cannot be checked again yet. Try later.'
     } catch { note = 'The check did not finish.' }
     busy = false
     await load()

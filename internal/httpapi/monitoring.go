@@ -22,6 +22,8 @@ var liveLimits = monitor.Limits{
 	Releases: 20,
 	Pause:    time.Second,
 	Recheck:  6 * time.Hour,
+	Single:   3 * time.Second,
+	BackOff:  10 * time.Minute,
 }
 
 const inboxSize = 50
@@ -106,7 +108,7 @@ func (a *API) checkSource(ctx context.Context) (sourceView, error) {
 func (a *API) assistantCheck(ctx context.Context) (any, error) {
 	v, err := a.checkSource(ctx)
 	if _, limited := errors.AsType[monitor.Limited](err); limited {
-		return nil, mcp.Unavailable("the official source is being checked or was checked in the last minute")
+		return nil, mcp.Unavailable("the official source cannot be checked again yet")
 	}
 	if err != nil {
 		return nil, sourceFailed
@@ -122,7 +124,7 @@ func (a *API) documents(w http.ResponseWriter, r *http.Request, _ Reviewer) {
 	v, err := read(r.Context())
 	if limited, ok := errors.AsType[monitor.Limited](err); ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
-		http.Error(w, "the official source was checked recently", 429)
+		http.Error(w, "the official source cannot be checked again yet", 429)
 		return
 	}
 	if err != nil {

@@ -55,7 +55,7 @@ func TestScheduledCheckSharesLimit(t *testing.T) {
 	}
 	// The schedule, the inbox and assistants share one limit.
 	request(t, s, "alice", "POST", "/api/monitor", "check", "", 429)
-	if _, err := a.assistantCheck(t.Context()); err == nil || !strings.Contains(err.Error(), "last minute") {
+	if _, err := a.assistantCheck(t.Context()); err == nil || !strings.Contains(err.Error(), "again yet") {
 		t.Fatal(err)
 	}
 	if net.calls.Load() != 2 {

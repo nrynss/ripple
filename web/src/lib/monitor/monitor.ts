@@ -20,7 +20,7 @@ export async function source() {
   return read(await fetch('/api/monitor', { signal: AbortSignal.timeout(10000), cache: 'no-store' }))
 }
 
-// Returns null if another check is running or ran within the last minute. The server stops a
+// Returns null if it is too soon for another check. The server stops a
 // check after a minute, so wait slightly longer for its answer.
 export async function check() {
   const res = await fetch('/api/monitor', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(75000) })
