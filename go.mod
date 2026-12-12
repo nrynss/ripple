@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/dolthub/doltlite-driver v0.51.19
 	github.com/nrynss/keel v0.10.0
+	golang.org/x/net v0.59.0
 )
 
 require (
