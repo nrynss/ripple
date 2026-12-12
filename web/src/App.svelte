@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { ArrowRight, ArrowUpRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays } from '@lucide/svelte'
+  import { ArrowRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays } from '@lucide/svelte'
   import { loadAnswers, groups, type Group } from './fixtures'
   import evidence from '../../testdata/policy/evidence.json'
-  import excerpt from '../../testdata/policy/pib-2069177.txt?raw'
+  import Review from './lib/review/Review.svelte'
+  import { review } from './lib/review/review'
 
   const routes = [
     { id: 'inbox', name: 'Inbox', title: 'Amendment inbox', icon: Inbox },
@@ -12,11 +13,19 @@
   ]
   const current = () => routes.find(r => '#' + r.id === location.hash) ?? routes[0]
   let route = $state(current())
+  // Loading is independent of the cases request and can finish first.
+  function loadReview() {
+    const request = review()
+    request.catch(() => {}) // the await blocks below render the error
+    return request
+  }
+  let amendment = $state(loadReview())
   let request = $state(loadAnswers())
   let filter = $state<Group | ''>('')
   let heading: HTMLHeadingElement
   function navigate() {
     route = current()
+    if (route.id === 'inbox' || route.id === 'review') amendment = loadReview()
     filter = ''
     heading.focus({ preventScroll: true })
     window.scrollTo(0, 0)
@@ -66,22 +75,20 @@
               <ellipse cx={236+i*1.9} cy={171+i*2} rx={10+i*11} ry={7+i*8} stroke="currentColor" stroke-width={1+i/16} fill="none" opacity={1-i/34} />
             {/each}
           </svg>
-          <div class="label"><span class="status">Needs review</span>AB PM-JAY</div>
+          <div class="label"><span class="status">{#await amendment}Loading{:then state}{state.status === 'active' ? 'Approved' : 'Needs review'}{:catch}Unavailable{/await}</span>AB PM-JAY</div>
           <h2>Health coverage expands to seniors aged 70 and over</h2>
           <p>Press Information Bureau · Government of India</p>
           <a class="action" href="#review">Review amendment <ArrowRight size={18}/></a>
         </section>
       {:else if route.id === 'review'}
-        <section>
-          <h2>AB PM-JAY · Senior coverage</h2>
-          <h3>Earlier rule</h3>
-          <p>Keep the established eligibility result for each household. This replay simplifies the earlier checks.</p>
-          <h3>Proposed addition</h3>
-          <p>Include anyone aged 70 or older. If earlier coverage is absent and the birth date is missing, flag the case for review.</p>
-          <blockquote>“{excerpt.trim()}”</blockquote>
-          <a href={evidence.expansion.url} target="_blank" rel="noreferrer">PIB release · Background, paragraph 1 <ArrowUpRight size={17}/></a>
-          <div><a class="action" href="#impact">Preview impact <ArrowRight size={18}/></a></div>
-        </section>
+        {#await amendment}
+          <section role="status">Loading evidence…</section>
+        {:then state}
+          <Review data={state}/>
+        {:catch}
+          <section><p role="alert">Could not load the amendment.</p>
+          <button class="action" onclick={() => amendment = loadReview()}>Reload review</button></section>
+        {/await}
       {:else if route.id === 'outreach'}
         <section>
           <div class="label"><span class="status">Draft only</span>AB PM-JAY</div>
