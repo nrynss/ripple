@@ -1,0 +1,207 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nrynss/keel/sqlite"
+	"github.com/nrynss/ripple/internal/documents"
+	"github.com/nrynss/ripple/internal/monitor"
+	"github.com/nrynss/ripple/internal/store"
+)
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB) {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	read := func(path string) []byte {
+		b, err := os.ReadFile("../../testdata/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	excerpt := read("policy/pib-2069177.txt")
+	candidate := read("rules/new-policy.json")
+	clock := func() time.Time { return time.Date(2024, 10, 30, 0, 0, 0, 0, time.UTC) }
+	m, err := monitor.New(t.Context(), monitor.Config{DB: db, Directory: dir, Replay: true, Transport: monitor.PMJAYReplay(excerpt, clock), Clock: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := m.Refresh(t.Context())
+	if err != nil || len(docs) != 1 {
+		t.Fatalf("replay: %v", err)
+	}
+	return Client{APIKey: "replay", Archive: documents.Archive(dir), Transport: Replay(candidate)}, m, docs[0].SHA256, string(candidate), db
+}
+
+func TestReplay(t *testing.T) {
+	c, m, digest, _, _ := fixture(t)
+	r := c.Extract(t.Context(), m, digest)
+	if r.Status != Reviewed || r.Candidate == nil || r.Candidate.Evidence["expansion"].SourceSHA256 != digest {
+		t.Fatal(r)
+	}
+	if err := os.WriteFile(filepath.Join(string(c.Archive), digest), []byte("corrupted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("sent corrupt archive"); return nil, nil })
+	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+		t.Fatal(got)
+	}
+}
+
+func TestExtraction(t *testing.T) {
+	c, m, digest, valid, _ := fixture(t)
+	c.LiveUseVerified = true
+	seen := map[string]bool{}
+	c.APIKey = "canary-secret"
+	replace := func(from, to string) string { return strings.Replace(valid, from, to, 1) }
+	for _, tc := range []struct {
+		name, status string
+		draft        bool
+		replies      []string
+	}{
+		{"success", Reviewed, true, []string{"RELEVANT", valid, "VERIFIED"}},
+		{"irrelevant", Irrelevant, false, []string{"IRRELEVANT"}},
+		{"review rejection", NeedsReview, true, []string{"RELEVANT", valid, "REJECT"}},
+		{"review refusal", NeedsReview, true, []string{"RELEVANT", valid, "refusal"}},
+		{"review quota", NeedsReview, true, []string{"RELEVANT", valid, "quota"}},
+		{"bad classification", NeedsReview, false, []string{"probably"}},
+		{"bad policy", NeedsReview, false, []string{"RELEVANT", "{}", "{"}},
+		{"untrusted source", NeedsReview, false, []string{"RELEVANT", replace(digest, strings.Repeat("0", 64)), replace("Minister", "President")}},
+		{"bad baseline", NeedsReview, false, []string{"RELEVANT", replace("simplified", "certain"), replace("simplified", "certain")}},
+		{"unsupported threshold", NeedsReview, false, []string{"RELEVANT", replace(`"value": 70`, `"value": 71`), replace(`"value": true`, `"value": false`)}},
+		{"unknown operation", NeedsReview, false, []string{"RELEVANT", replace("gte", "script"), replace("gte", "script")}},
+		{"one repair", Reviewed, true, []string{"RELEVANT", "{}", valid, "VERIFIED"}},
+		{"refusal", NeedsReview, false, []string{"RELEVANT", "refusal"}},
+		{"quota", NeedsReview, false, []string{"quota"}},
+		{"malformed", NeedsReview, false, []string{"malformed"}},
+		{"redirect", NeedsReview, false, []string{"redirect"}},
+		{"oversized", NeedsReview, false, []string{"oversized"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var session string
+			calls := 0
+			c.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				id := r.Header.Get("x-opencode-session")
+				if calls == 0 {
+					if !strings.HasPrefix(id, "ses_") || len(id) < 24 || seen[id] {
+						t.Fatal("missing or reused extraction session")
+					}
+					session, seen[id] = id, true
+				}
+				if id != session || r.UserAgent() != "Ripple-Policy-Extractor/1.0" {
+					t.Fatal("unstable session or incorrect client identity")
+				}
+				if calls >= len(tc.replies) {
+					t.Fatalf("unexpected call %d", calls+1)
+				}
+				if r.Method != "POST" || r.URL.String() != "https://opencode.ai/inference/go/openai/v1/responses" || r.Header.Get("Authorization") != "Bearer canary-secret" {
+					t.Fatal("unexpected endpoint or key")
+				}
+				b, err := io.ReadAll(r.Body)
+				var q request
+				if err != nil || json.Unmarshal(b, &q) != nil || q.Model != "muse-spark-1.3-contributor" || q.Store {
+					t.Fatal("invalid request")
+				}
+				for _, forbidden := range []string{"canary-secret", "SYN-", "household", "case_id", "decision", "1954-10", "previous_response_id"} {
+					if bytes.Contains(b, []byte(forbidden)) {
+						t.Fatalf("private input %s", forbidden)
+					}
+				}
+				var in map[string]json.RawMessage
+				if json.Unmarshal([]byte(q.Input), &in) != nil || !strings.Contains(q.Input, digest) {
+					t.Fatal("missing evidence")
+				}
+				for k := range in {
+					switch k {
+					case "text", "source_sha256", "location", "demonstration_date", "fields", "baseline", "repair", "draft":
+					default:
+						t.Fatalf("unexpected input %q", k)
+					}
+				}
+				if calls == 0 && q.Instructions != classify || calls > 0 && q.Instructions != generate && q.Instructions != review || (q.Instructions == review) != (in["draft"] != nil) {
+					t.Fatal("invalid stage")
+				}
+				reply := tc.replies[calls]
+				calls++
+				status := 200
+				header := http.Header{}
+				switch reply {
+				case "quota":
+					status = 429
+					reply = "canary-secret"
+				case "redirect":
+					status = 307
+					header.Set("Location", "https://example.invalid/")
+				case "malformed":
+					reply = "{"
+				case "oversized":
+					reply = strings.Repeat("x", maxReply+1)
+				case "refusal":
+					reply = `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"canary-secret"}]}]}`
+				default:
+					s, _ := json.Marshal(reply)
+					reply = `{"status":"completed","output":[{"type":"reasoning"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":` + string(s) + `}]}]}`
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(reply))}, nil
+			})
+			got := c.Extract(t.Context(), m, digest)
+			if got.Status != tc.status || (got.Candidate != nil) != tc.draft || calls != len(tc.replies) || strings.Contains(got.Reason, "canary-secret") || got.Status == NeedsReview && got.Reason == "" {
+				t.Fatalf("got %+v calls %d", got, calls)
+			}
+		})
+	}
+}
+
+func TestUnverifiedLiveUse(t *testing.T) {
+	c, m, digest, _, _ := fixture(t)
+	c.APIKey = "canary-secret"
+	c.Transport = transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("attempted unverified provider use")
+		return nil, nil
+	})
+	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
+		t.Fatal(got)
+	}
+}
+
+func TestTamperedPassageAndDigest(t *testing.T) {
+	c, m, digest, _, db := fixture(t)
+	tx, err := db.BeginWrite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	const forged = "unrelated private information"
+	if _, err := tx.ExecContext(t.Context(), "UPDATE monitored_documents SET passage=?, text_sha256=? WHERE sha256=?", forged, documents.Digest([]byte(forged)), digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	c.LiveUseVerified = true
+	c.Transport = transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("sent text unrelated to archive")
+		return nil, nil
+	})
+	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+		t.Fatal(got)
+	}
+}
