@@ -12,7 +12,8 @@ including a coding agent, should use it instead of calling `secret-tool`.
 | `RIPPLE_MCP_TOKENS` | `service ripple kind mcp-tokens` | Assistant access |
 | `CLOUDFLARE_DNS_API_TOKEN` | `service cloudflare kind dns` | The workspace's DNS record |
 | `RIPPLE_DEPLOY_SSH` | `service ripple kind deploy-ssh` | Deployment login as `user@host`. The SSH key stays in `~/.ssh`. |
-| `WELLKNOWN_CLAIM_URL` | `service wellknown account ripple` | Ownership claim, issued at registration |
+| `WELLKNOWN_API_KEY` | `service wellknown kind api-key` | Registering and managing Ripple's listing |
+| `WELLKNOWN_CLAIM_URL` | `service wellknown kind claim-url` | Ownership claim, issued at registration |
 
 Wellknown search is anonymous. A translation provider will be chosen through
 Wellknown and also needs no key.

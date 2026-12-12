@@ -79,6 +79,7 @@ class Credentials(unittest.TestCase):
         self.put("OPENCODE_API_KEY", CANARY)
         self.put("SANDCOVERY_API_KEY", CANARY)
         self.put("CLOUDFLARE_DNS_API_TOKEN", CANARY)
+        self.put("WELLKNOWN_API_KEY", "wk_" + CANARY)
         self.put("RIPPLE_DEPLOY_SSH", "root@host.test")
         generated = self.call("generate", "asha", "ravi")
         self.assertEqual(generated.returncode, 0, generated.stderr)

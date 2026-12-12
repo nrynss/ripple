@@ -31,7 +31,8 @@ KEYRING = {
     "RIPPLE_MCP_TOKENS": ("service", "ripple", "kind", "mcp-tokens"),
     "CLOUDFLARE_DNS_API_TOKEN": ("service", "cloudflare", "kind", "dns"),
     "RIPPLE_DEPLOY_SSH": ("service", "ripple", "kind", "deploy-ssh"),
-    "WELLKNOWN_CLAIM_URL": ("service", "wellknown", "account", "ripple"),
+    "WELLKNOWN_API_KEY": ("service", "wellknown", "kind", "api-key"),
+    "WELLKNOWN_CLAIM_URL": ("service", "wellknown", "kind", "claim-url"),
 }
 # Issued by Wellknown during T8.10, so its absence is expected until then.
 LATER = {"WELLKNOWN_CLAIM_URL"}
@@ -91,6 +92,8 @@ def problem(name, value, reviewers=""):
     """Describe an unusable value without quoting it."""
     if name == "SANDCOVERY_API_KEY" and not value.startswith("ak_"):
         return "expected a key starting with ak_"
+    if name == "WELLKNOWN_API_KEY" and not value.startswith("wk_"):
+        return "expected a key starting with wk_"
     if name == "RIPPLE_DEPLOY_SSH" and not re.fullmatch(r"[a-z_][a-z0-9_-]*@[A-Za-z0-9.:-]+", value):
         return "expected user@host"
     if name == "WELLKNOWN_CLAIM_URL" and not value.startswith("https://"):
