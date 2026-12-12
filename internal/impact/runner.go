@@ -19,6 +19,9 @@ import (
 
 const EvaluatorFile = "ripple-eval"
 
+// The provider destroys a sandbox at this age, even if Ripple is gone.
+const sandboxTTL = 3 * time.Minute
+
 var ErrRunExists = errors.New("impact: run already recorded, inspect its status")
 
 type Runner struct {
@@ -27,7 +30,7 @@ type Runner struct {
 }
 
 func NewSandcovery(db *sqlite.DB, cfg sandcovery.Config) (*Runner, error) {
-	provider, err := sandcovery.New(cfg)
+	provider, err := NewSandcoveryProvider(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +85,8 @@ func (w Workload) prepare() (sandbox.Request, evalrun.Report, error) {
 	return req, offline, err
 }
 
-// Run reserves the run ID before any allocation. An ambiguous failure must
-// be reconciled by an operator, never retried by issuing the same run again.
+// Run reserves the run ID before any allocation. An ambiguous failure is never
+// retried. It blocks later runs until Reconcile accounts for its sandbox.
 // Keel joins cleanup failures into err. Always inspect Execution.CleanupErr
 // separately. Only fixed stage names may go to a public progress stream.
 func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Execution, error) {
@@ -100,7 +103,7 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	}
 	var running sync.Once
 	runner, err := sandbox.NewRunner(sandbox.Config{
-		Provider: r.Provider, Timeout: 2 * time.Minute, CleanupTimeout: 20 * time.Second, TTL: 3 * time.Minute,
+		Provider: r.Provider, Timeout: 2 * time.Minute, CleanupTimeout: 20 * time.Second, TTL: sandboxTTL,
 		MaxInputBytes: evalrun.MaxBytes, MaxOutputBytes: 64 << 10, MaxArtifactBytes: evalrun.MaxBytes,
 		OnID: func(ctx context.Context, id string) error {
 			if strings.TrimSpace(id) == "" {

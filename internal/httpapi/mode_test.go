@@ -15,6 +15,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/ripple/internal/history"
+	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/store"
 )
 
@@ -164,7 +165,7 @@ func TestLiveWithProviders(t *testing.T) {
 	if len(v.Unavailable) != 1 || v.Unavailable[0].Capability != "translation" || strings.Contains(raw, providerCanary) {
 		t.Fatal(raw)
 	}
-	if _, ok := a.runner.Provider.(*sandcovery.Provider); !ok || net.calls.Load() != 0 {
+	if _, ok := a.runner.Provider.(*impact.Sandcovery); !ok || net.calls.Load() != 0 {
 		t.Fatal("wrong sandbox provider or an early provider call")
 	}
 }

@@ -113,18 +113,21 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 	ready := make(chan string, 1)
 	defer close(ready)
 	a.records.active.Add(1)
+	// The provider can be withdrawn while this run is active.
+	runner := *a.runner
 	id, err = a.jobs.Start(ctx, func(ctx context.Context, progress func(job.Progress)) ([]byte, error) {
 		id, ok := <-ready
 		if !ok {
 			return nil, errors.New("preview not reserved")
 		}
 		work := a.workload(id)
-		result, err := a.runner.Run(ctx, work, func(stage string) { progress(job.Progress{Stage: stage}) })
+		result, err := runner.Run(ctx, work, func(stage string) { progress(job.Progress{Stage: stage}) })
 		if err != nil {
+			a.settleSandbox(&runner)
 			return nil, errors.New("preview failed")
 		}
 		progress(job.Progress{Stage: "verifying"})
-		manifest, err := a.runner.Verify(ctx, work, result)
+		manifest, err := runner.Verify(ctx, work, result)
 		if err != nil {
 			return nil, errors.New("preview unverified")
 		}

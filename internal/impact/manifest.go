@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/evalrun"
 )
@@ -29,7 +28,7 @@ func (r *Runner) mode() string {
 	switch r.Provider.(type) {
 	case *ReplayProvider:
 		return "replay"
-	case *sandcovery.Provider:
+	case *Sandcovery:
 		return "live"
 	default:
 		return "fixture"
@@ -84,6 +83,14 @@ func (r *Runner) reserve(ctx context.Context, w Workload, report evalrun.Report)
 		return err
 	} else if n != 1 {
 		return ErrRunExists
+	}
+	// Checked in the same transaction, so no run can slip past an earlier one
+	// that ended without confirmed cleanup.
+	var blocked bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1"+unresolved+")", m.Mode, stamp(time.Now().Add(-runLimit))).Scan(&blocked); err != nil {
+		return err
+	} else if blocked {
+		return ErrUnresolved
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO run_manifests(run_id,mode,binding_sha256) VALUES(?,?,?)`, m.RunID, m.Mode, m.binding()); err != nil {
 		return err
