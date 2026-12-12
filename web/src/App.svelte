@@ -2,6 +2,7 @@
   import { ArrowRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays } from '@lucide/svelte'
   import { loadAnswers, groups, type Group } from './fixtures'
   import evidence from '../../testdata/policy/evidence.json'
+  import Outreach from './lib/outreach/Outreach.svelte'
   import Impact from './lib/impact/Impact.svelte'
   import Review from './lib/review/Review.svelte'
   import { review } from './lib/review/review'
@@ -91,14 +92,7 @@
       {:else if route.id === 'impact'}
         <Impact answers={rows} />
       {:else if route.id === 'outreach'}
-        <section>
-          <div class="label"><span class="status">Draft only</span>AB PM-JAY</div>
-          <h2>Senior coverage notice</h2>
-          <p>Sample for {rows.filter(r => r.group === 'newly_eligible').length} newly eligible synthetic households</p>
-          <blockquote>Health coverage under Ayushman Bharat PM-JAY has expanded to people aged 70 and older. Please contact your caseworker to check whether this change applies to you.</blockquote>
-          <p>No messages can be sent in this replay.</p>
-          <a href="#impact">Check impact <ArrowRight size={18}/></a>
-        </section>
+        <Outreach answers={rows} />
       {/if}
 
       {#if route.id === 'inbox'}

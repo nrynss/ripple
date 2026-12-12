@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource/noto-sans-malayalam": "5.3.1",
     "@lucide/svelte": "1.91.0",
     "@nrynss/chaaya": "0.7.0",
     "svelte": "5.60.2"
