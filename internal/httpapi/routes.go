@@ -29,11 +29,13 @@ type Config struct {
 	DB                *sqlite.DB
 	History           *history.Store
 	Directory, Tenant string
+	MCPTokens         map[string]string
 	Reviewers         map[string]string
 	Evaluator         []byte
 }
 
 type API struct {
+	assistant        http.Handler
 	tenant           string
 	reviewers        map[string]string
 	db               *sqlite.DB
@@ -72,6 +74,9 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		return nil, errors.New("wrong workspace tenant")
 	}
 	a := &API{tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, runner: &impact.Runner{DB: c.DB, Provider: &impact.ReplayProvider{}}}
+	if err := a.configureMCP(c.MCPTokens); err != nil {
+		return nil, err
+	}
 	if err := outreach.Init(ctx, c.DB); err != nil {
 		return nil, err
 	}
@@ -168,6 +173,10 @@ func (a *API) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if r.URL.Path == "/mcp" {
+			a.assistant.ServeHTTP(w, r)
+			return
+		}
 		id, password, ok := r.BasicAuth()
 		expected, known := a.reviewers[id]
 		if !ok || !known || subtle.ConstantTimeCompare([]byte(password), []byte(expected)) != 1 {

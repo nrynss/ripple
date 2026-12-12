@@ -8,14 +8,14 @@ import (
 
 // Config belongs to the host. Never log it or pass it to ripple-eval.
 type Config struct {
-	Tenant, Reviewers string
-	Addr              string
-	PolicyDB          string
-	OperationsDB      string
-	DocumentsDir      string
-	Evaluator         string
-	OpenCodeAPIKey    string
-	Sandcovery        sandcovery.Config
+	Tenant, Reviewers, MCPTokens string
+	Addr                         string
+	PolicyDB                     string
+	OperationsDB                 string
+	DocumentsDir                 string
+	Evaluator                    string
+	OpenCodeAPIKey               string
+	Sandcovery                   sandcovery.Config
 }
 
 func FromEnv(getenv func(string) string) Config {
@@ -28,6 +28,7 @@ func FromEnv(getenv func(string) string) Config {
 	dir := value("RIPPLE_DATA_DIR", "data")
 	return Config{
 		Tenant: getenv("RIPPLE_TENANT"), Reviewers: getenv("RIPPLE_REVIEWERS"),
+		MCPTokens:      getenv("RIPPLE_MCP_TOKENS"),
 		Addr:           value("RIPPLE_ADDR", "127.0.0.1:8080"),
 		PolicyDB:       filepath.Join(dir, "policy.doltlite"),
 		OperationsDB:   filepath.Join(dir, "operations.sqlite"),

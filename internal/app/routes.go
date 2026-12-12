@@ -25,6 +25,10 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	if json.Unmarshal([]byte(c.Reviewers), &reviewers) != nil {
 		return nil, nil, errors.New("invalid RIPPLE_REVIEWERS")
 	}
+	var tokens map[string]string
+	if c.MCPTokens != "" && json.Unmarshal([]byte(c.MCPTokens), &tokens) != nil {
+		return nil, nil, errors.New("invalid RIPPLE_MCP_TOKENS")
+	}
 	f, err := os.Open(c.Evaluator)
 	if err != nil {
 		return nil, nil, err
@@ -43,7 +47,7 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 		h.Close()
 		return nil, nil, err
 	}
-	api, err := httpapi.Open(ctx, httpapi.Config{DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, Evaluator: binary})
+	api, err := httpapi.Open(ctx, httpapi.Config{DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
 	if err != nil {
 		db.Close()
 		h.Close()
