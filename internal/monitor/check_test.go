@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -125,9 +126,13 @@ func TestUnreadablePageIsOneReviewItem(t *testing.T) {
 	refresh(t, m, 0)
 	readable = true
 	refresh(t, m, 1)
+	docs, err := m.Recent(t.Context(), 9)
+	if err != nil || len(docs) != 1 || docs[0].Text != "New policy" {
+		t.Fatalf("kept a resolved review %+v %v", docs, err)
+	}
 	readable = false
 	refresh(t, m, 1)
-	docs, err := m.Recent(t.Context(), 2)
+	docs, err = m.Recent(t.Context(), 9)
 	if err != nil || len(docs) != 2 || docs[0].Status != Review || docs[1].Text != "New policy" {
 		t.Fatalf("%+v %v", docs, err)
 	}
@@ -195,5 +200,159 @@ func TestDeadlineAndCancellation(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) || last(t, m).Outcome != Interrupted {
 		t.Fatal(err)
+	}
+}
+
+func TestListingReviewResolves(t *testing.T) {
+	broken, n := true, 0
+	m := open(t, t.TempDir(), transport(func(*http.Request) (*http.Response, error) {
+		n++
+		if broken {
+			return response(200, fmt.Sprint("<html>layout ", n)), nil
+		}
+		return response(200, `<div class='norecord'>***No Release Found***</div>`), nil
+	}), nil)
+	refresh(t, m, 1)
+	refresh(t, m, 0)
+	broken = false
+	refresh(t, m, 0)
+	if docs, err := m.Recent(t.Context(), 9); err != nil || len(docs) != 0 {
+		t.Fatal(docs, err)
+	}
+	broken = true
+	refresh(t, m, 1)
+}
+
+func TestRestoredTextIsAChange(t *testing.T) {
+	ids, requests := []string{"1"}, []string{}
+	body := article
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, body) }), nil)
+	refresh(t, m, 1)
+	// An error page in between is not a change to the release.
+	body = "<html>maintenance"
+	refresh(t, m, 1)
+	body = article
+	refresh(t, m, 0)
+	body = strings.Replace(article, "New", "Revised", 1)
+	refresh(t, m, 1)
+	body = article // the same bytes as the first read
+	refresh(t, m, 1)
+	refresh(t, m, 0)
+	docs, err := m.Recent(t.Context(), 9)
+	if err != nil || len(docs) != 2 || docs[0].Text != "New policy" || docs[0].Status != Pending || docs[1].Text != "Revised policy" {
+		t.Fatalf("%+v %v", docs, err)
+	}
+}
+
+func TestUnreadReleasesOutliveTheListing(t *testing.T) {
+	ids, requests := []string{"1", "2", "3"}, []string{}
+	down := map[string]bool{"2": true}
+	now := time.Date(2026, 12, 13, 17, 0, 0, 0, time.UTC)
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(id string) *http.Response {
+		if down[id] {
+			return response(503, "")
+		}
+		return response(200, article)
+	}), nil)
+	m.clock = func() time.Time { return now }
+	m.limits = Limits{Releases: 1, Recheck: time.Hour}
+	refresh(t, m, 1)
+	ids, now = nil, now.Add(2*time.Hour)
+	var incomplete Incomplete
+	if _, err := m.Refresh(t.Context()); !errors.As(err, &incomplete) {
+		t.Fatal(err)
+	}
+	refresh(t, m, 1)
+	if c := last(t, m); c.Listed != 0 || c.Remaining != 1 {
+		t.Fatalf("%+v", c)
+	}
+	// Release 2 is given up after the retention period.
+	now = now.Add(keepPending)
+	requests = nil
+	refresh(t, m, 0)
+	if got := strings.Join(requests, " "); got != "listing" {
+		t.Fatal(got)
+	}
+}
+
+func TestDeadlineDuringReleases(t *testing.T) {
+	ids, requests := []string{"1", "2"}, []string{}
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, article) }), nil)
+	// The pause before the first release outlasts the deadline.
+	m.limits = Limits{Deadline: 500 * time.Millisecond, Pause: time.Hour}
+	if _, err := m.Refresh(t.Context()); !errors.As(err, new(Incomplete)) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if c := last(t, m); c.Outcome != Partial || c.Remaining != 2 {
+		t.Fatalf("%+v", c)
+	}
+}
+
+func TestPollRetriesAndRecovers(t *testing.T) {
+	calls := 0
+	m := open(t, t.TempDir(), transport(func(*http.Request) (*http.Response, error) {
+		if calls++; calls == 1 {
+			return response(503, ""), nil
+		}
+		return response(200, `<div class='norecord'>***No Release Found***</div>`), nil
+	}), nil)
+	m.next = time.Now().Add(50 * time.Millisecond) // a check ran just before a restart
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var results []error
+	_ = m.Poll(ctx, 100*time.Millisecond, func(_ []Document, err error) {
+		if results = append(results, err); len(results) == 2 {
+			cancel()
+		}
+	})
+	if len(results) != 2 || results[0] == nil || results[1] != nil {
+		t.Fatal(results)
+	}
+	// A limited first check waits for the limit, not for a whole period.
+	m.next = time.Now().Add(50 * time.Millisecond)
+	ctx, cancel = context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	checked := false
+	_ = m.Poll(ctx, time.Hour, func([]Document, error) { checked = true; cancel() })
+	if !checked {
+		t.Fatal("limited check was dropped")
+	}
+}
+
+func TestLostArchiveAndFastClock(t *testing.T) {
+	ids, requests := []string{"1"}, []string{}
+	conditional := false
+	tr := serve(&ids, &requests, func(string) *http.Response { return response(200, article) })
+	m := open(t, t.TempDir(), transport(func(r *http.Request) (*http.Response, error) {
+		conditional = conditional || r.Header.Get("If-None-Match") != ""
+		res, err := tr(r)
+		res.Header.Set("ETag", `"v1"`)
+		return res, err
+	}), nil)
+	m.limits.Recheck = time.Hour
+	ahead := time.Now().Add(72 * time.Hour)
+	m.clock = func() time.Time { return ahead }
+	refresh(t, m, 1)
+	m.clock = time.Now
+	if err := os.RemoveAll(string(m.archive)); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, m, 0)
+	if conditional || len(requests) != 4 {
+		t.Fatal("trusted a missing file or a future time", conditional, requests)
+	}
+}
+
+func TestCancelledCheckIsNeverLeftRunning(t *testing.T) {
+	for range 20 {
+		ctx, cancel := context.WithCancel(t.Context())
+		m := open(t, t.TempDir(), transport(hang), nil)
+		time.AfterFunc(time.Millisecond, cancel)
+		if _, err := m.Refresh(ctx); err == nil {
+			t.Fatal("cancelled check succeeded")
+		}
+		if c, err := m.LastCheck(t.Context()); err != nil || c != nil && c.Outcome != Interrupted {
+			t.Fatal(c, err)
+		}
 	}
 }

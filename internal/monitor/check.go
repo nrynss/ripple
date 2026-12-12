@@ -31,6 +31,13 @@ type Limits struct {
 // Limited reports that a check is running or finished too recently.
 type Limited struct{ RetryAfter time.Duration }
 
+// Incomplete reports that the listing was read but some releases were not.
+// Everything that was read is committed.
+type Incomplete struct{ Err error }
+
+func (i Incomplete) Error() string { return "incomplete check: " + i.Err.Error() }
+func (i Incomplete) Unwrap() error { return i.Err }
+
 func (l Limited) Error() string {
 	return fmt.Sprintf("the source was checked recently, retry in %s", l.RetryAfter)
 }
@@ -65,6 +72,8 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 		return nil, Limited{wait}
 	}
 	c := Check{StartedAt: m.clock(), Outcome: Running}
+	// Cancelling a write can return an error after it commits, which would leave
+	// the check running forever. Neither status write follows the caller.
 	if err := m.save(ctx, c); err != nil {
 		return nil, err
 	}
@@ -89,10 +98,13 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 	default:
 		c.Outcome = Partial
 	}
-	// Record the outcome even when the caller has been cancelled.
-	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	return changes, errors.Join(err, m.save(final, c))
+	if saved := m.save(ctx, c); saved != nil {
+		return changes, errors.Join(err, saved)
+	}
+	if c.Outcome == Partial {
+		err = Incomplete{err}
+	}
+	return changes, err
 }
 
 func stamp(t time.Time) string {
@@ -103,6 +115,8 @@ func stamp(t time.Time) string {
 }
 
 func (m *Monitor) save(ctx context.Context, c Check) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	_, err := m.db.Writer().ExecContext(ctx, `INSERT INTO monitor_checks VALUES(?,?,?,?,?,?,?,?,?)
  ON CONFLICT(mode) DO UPDATE SET started_at=excluded.started_at,finished_at=excluded.finished_at,outcome=excluded.outcome,
  listed=excluded.listed,found=excluded.found,failed=excluded.failed,remaining=excluded.remaining,
@@ -153,6 +167,47 @@ func (m *Monitor) resume(ctx context.Context) error {
 	return nil
 }
 
+// How long an unread release is kept after it leaves the listing.
+const keepPending = 72 * time.Hour
+
+// carry remembers today's releases and adds unread ones from earlier listings.
+func (m *Monitor) carry(ctx context.Context, ids []string) ([]string, error) {
+	tx, err := m.db.BeginWrite(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := m.clock()
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO monitor_pending SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM monitored_documents WHERE mode=? AND document_id=?)
+ ON CONFLICT(mode,document_id) DO UPDATE SET listed_at=excluded.listed_at`, m.mode, id, now.UTC().Format(time.RFC3339), m.mode, id); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND listed_at<?`, m.mode, now.Add(-keepPending).UTC().Format(time.RFC3339)); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT document_id FROM monitor_pending WHERE mode=? ORDER BY rowid`, m.mode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := slices.Clone(ids)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(ids, id) {
+			all = append(all, id)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return all, tx.Commit()
+}
+
 // due drops releases read successfully within the recheck period and puts the
 // longest-untried first, so failing releases cannot hold up the others.
 func (m *Monitor) due(ctx context.Context, ids []string) ([]string, error) {
@@ -171,7 +226,8 @@ func (m *Monitor) due(ctx context.Context, ids []string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if m.clock().Sub(at) < m.limits.Recheck {
+			// A negative age means the clock was ahead when it was read.
+			if age := m.clock().Sub(at); age >= 0 && age < m.limits.Recheck {
 				continue
 			}
 			if at.After(tried[id]) {

@@ -17,11 +17,12 @@ test('the live inbox shows the last check, its releases and a manual check', asy
   })
   await page.goto('/')
   const status = page.getByRole('status')
-  await expect(status).toContainText('2 releases listed today · 1 new')
+  await expect(status).toContainText('2 releases listed · 1 new')
   await expect(status).toContainText('Last check 13 Dec 2026, 10:00 IST')
   await expect(status).toContainText('every 30 minutes')
   await expect(page.getByRole('link', { name:'Release 123' })).toHaveAttribute('href', release.url)
   await expect(page.locator('body')).not.toContainText(/Historical replay|PM-JAY/)
+  await expect(page.getByText('A new policy', { exact:true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const button = page.getByRole('button', { name:'Check now' })
   await button.click()
@@ -41,6 +42,13 @@ for (const [outcome, text] of [['unavailable', 'could not be read'], ['needs_rev
     await expect(page.getByRole('status')).toContainText(text)
     await expect(page.getByRole('status')).toContainText('Listing last read 13 Dec 2026')
   })
+
+test('the live inbox counts unread releases', async ({ page }) => {
+  await live(page)
+  await page.route('**/api/monitor', r => r.fulfill({ json: { ...source, last_check:{ ...check, outcome:'partial', failed:1, remaining:3 } } }))
+  await page.goto('/')
+  await expect(page.getByRole('status')).toContainText('1 could not be read · 3 left for the next check')
+})
 
 test('the live inbox refuses a replay document', async ({ page }) => {
   await live(page)

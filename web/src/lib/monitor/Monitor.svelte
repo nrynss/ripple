@@ -20,7 +20,7 @@
     try {
       const next = await check()
       if (next) data = next
-      else note = 'The source was checked less than a minute ago.'
+      else note = 'A check is running or finished less than a minute ago.'
     } catch { note = 'The check did not finish.' }
     busy = false
     await load()
@@ -58,7 +58,7 @@
           <a href={d.url} target="_blank" rel="noreferrer">{d.id === 'listing' ? 'Release listing' : 'Release ' + d.id}</a>
           {#if d.status === 'needs_review'}<strong>Needs manual reading</strong>{/if}
           <span>{d.published_at ? 'Published ' + when(d.published_at) : 'Found ' + when(d.discovered_at)}</span>
-          {#if d.excerpt}<p>{d.excerpt}…</p>{/if}
+          {#if d.excerpt}<p>{d.excerpt}{[...d.excerpt].length >= 200 ? '…' : ''}</p>{/if}
         </li>
       {/each}
     </ul>

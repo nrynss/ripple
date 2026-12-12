@@ -102,3 +102,18 @@ func TestReplayRefusesASchedule(t *testing.T) {
 		t.Fatal("replay accepted a polling schedule")
 	}
 }
+
+// A check that never ran must not pass off an earlier partial result as its own.
+func TestFailedCheckReturnsNoOldResult(t *testing.T) {
+	a, err := openMode(t, t.TempDir(), ModeLive, Live{Transport: &pib{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Writer().Exec(`INSERT INTO monitor_checks VALUES('Live','2026-12-13T00:00:00Z','2026-12-13T00:00:01Z','2026-12-13T00:00:01Z','partial',2,1,1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	a.watch.stop()
+	s := httptest.NewServer(a.Handler())
+	defer s.Close()
+	request(t, s, "alice", "POST", "/api/monitor", "check", "", 503)
+}

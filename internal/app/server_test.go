@@ -98,7 +98,7 @@ func TestOpenServerModes(t *testing.T) {
 	if _, err := open("", filepath.Join(dir, "unset")); err == nil {
 		t.Fatal("started a workspace without a mode")
 	}
-	for _, poll = range []string{"1m", "48h", "-1h", "often"} {
+	for _, poll = range []string{"1m", "3h", "-1h", "often"} {
 		if _, err := open("live", filepath.Join(dir, "unset")); err == nil {
 			t.Fatal("accepted poll interval", poll)
 		}

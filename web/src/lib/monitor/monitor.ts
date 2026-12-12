@@ -20,7 +20,7 @@ export async function source() {
   return read(await fetch('/api/monitor', { signal: AbortSignal.timeout(10000), cache: 'no-store' }))
 }
 
-// Returns null if another check ran within the last minute. The server stops a
+// Returns null if another check is running or ran within the last minute. The server stops a
 // check after a minute, so wait slightly longer for its answer.
 export async function check() {
   const res = await fetch('/api/monitor', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(75000) })
@@ -41,7 +41,7 @@ export function outcome(s: Source) {
     case 'needs_review': return 'The official listing could not be understood and needs a manual check'
     case 'interrupted': return 'The last check was interrupted'
   }
-  const parts = [c.listed ? plural(c.listed, 'release') + ' listed today' : 'No releases listed today', c.found + ' new']
+  const parts = [c.listed ? plural(c.listed, 'release') + ' listed' : 'No releases listed', c.found + ' new']
   if (c.failed) parts.push(c.failed + ' could not be read')
   if (c.remaining) parts.push(c.remaining + ' left for the next check')
   return parts.join(' · ')

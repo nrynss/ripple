@@ -47,9 +47,6 @@ func (a *API) startMonitoring(ctx context.Context, every time.Duration) {
 	a.watch.every = every
 	a.watch.done.Go(func() {
 		_ = a.monitor.Poll(a.watch.ctx, every, func(found []monitor.Document, err error) {
-			if _, limited := errors.AsType[monitor.Limited](err); limited {
-				return // a manual check has just run
-			}
 			slog.Info("official source checked", "new", len(found), "error", err)
 		})
 	})
@@ -97,17 +94,13 @@ func (a *API) checkSource(ctx context.Context) (sourceView, error) {
 	if limited, ok := errors.AsType[monitor.Limited](failure); ok {
 		return sourceView{}, limited
 	}
-	v, err := a.source(ctx)
-	if err != nil {
-		return v, err
-	}
 	if failure != nil {
 		slog.Warn("official source check failed", "error", failure)
-		if v.LastCheck == nil || v.LastCheck.Outcome != monitor.Partial {
-			return v, sourceFailed
+		if _, partial := errors.AsType[monitor.Incomplete](failure); !partial {
+			return sourceView{}, sourceFailed
 		}
 	}
-	return v, nil
+	return a.source(ctx)
 }
 
 func (a *API) assistantCheck(ctx context.Context) (any, error) {

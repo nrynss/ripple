@@ -10,3 +10,10 @@ CREATE TABLE monitor_checks (
  failed INTEGER NOT NULL,
  remaining INTEGER NOT NULL
 );
+-- The listing covers one day, so unread releases must outlive it.
+CREATE TABLE monitor_pending (
+ mode TEXT NOT NULL,
+ document_id TEXT NOT NULL,
+ listed_at TEXT NOT NULL,
+ PRIMARY KEY(mode, document_id)
+);
