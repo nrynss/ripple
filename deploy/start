@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /opt/ripple
+sha256sum -c ripple-eval.sha256
+if [ -n "${RIPPLE_TENANT:-}" ]; then
+  RIPPLE_REVIEWERS=$(cat /run/secrets/reviewers.json)
+  export RIPPLE_REVIEWERS
+fi
+exec ./ripple

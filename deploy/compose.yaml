@@ -1,0 +1,40 @@
+services:
+  ripple:
+    image: ${RIPPLE_IMAGE:?Set the reviewed image digest}
+    platform: linux/amd64
+    restart: unless-stopped
+    stop_grace_period: 45s
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      RIPPLE_TENANT: ${RIPPLE_TENANT:?Set a single tenant}
+    volumes:
+      - state:/data
+    secrets:
+      - source: reviewers
+        target: reviewers.json
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:?Set the existing proxy network}
+      traefik.http.routers.ripple.rule: Host(`${RIPPLE_HOST:?Set the workspace hostname}`)
+      traefik.http.routers.ripple.entrypoints: websecure
+      traefik.http.routers.ripple.tls: "true"
+      traefik.http.routers.ripple.service: ripple
+      traefik.http.services.ripple.loadbalancer.server.port: "8080"
+      traefik.http.services.ripple.loadbalancer.healthcheck.path: /health
+      traefik.http.services.ripple.loadbalancer.healthcheck.interval: 15s
+      traefik.http.services.ripple.loadbalancer.healthcheck.timeout: 3s
+
+secrets:
+  reviewers:
+    file: ${RIPPLE_REVIEWERS_FILE:?Set an absolute secret file outside the repository}
+volumes:
+  state:
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK}

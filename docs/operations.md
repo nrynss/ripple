@@ -1,0 +1,133 @@
+# Operating the synthetic replay
+
+The packaged workspace serves one tenant and runs the archived PM-JAY replay.
+The network integrations are disabled. Replay uses the linked Go evaluator
+in process. The Linux executable is packaged and hashed separately for the
+sandbox contract. No build or test here deploys a service, registers a tool,
+calls a paid provider or sends outreach.
+
+## Build and verify
+
+Use a clean checkout, Linux amd64, Docker and Python 3. The first build needs
+network access for pinned images, Debian zlib headers, Go modules and npm.
+Run from the repository root.
+
+```sh
+docker build --platform=linux/amd64 -t ripple:local .
+python3 deploy/smoke.py ripple:local
+```
+
+The [smoke check](../deploy/smoke.py) uses a loopback-only port, temporary
+credentials, a read-only root and an anonymous Docker volume. It checks
+health, rejects unauthenticated access, loads the embedded UI and submits a
+preview. It compares the snapshot, candidate diff and idempotent run ID after
+restart and verifies the packaged evaluator digest. The disposable container
+and anonymous volume are released when the test stops it. Use the linked
+[CI workflow](../.github/workflows/verify.yml) and the associated PR check
+logs to audit browser, race, offline evaluator and container tests.
+
+To export only the [standalone evaluator](evaluator.md) using BuildKit,
+run the following commands and retain the digest with the release record.
+The digest file checks packaging integrity. Compare it with the independently
+recorded release digest before upload. It is not a signature.
+
+```sh
+stage=$(mktemp -d)
+docker buildx build --platform=linux/amd64 --target artifact --output "type=local,dest=$stage" .
+cp testdata/rules/old-policy.json testdata/rules/new-policy.json \
+   testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage/"
+(cd "$stage" && sha256sum -c ripple-eval.sha256 && ./ripple-eval run &&
+  jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json)
+```
+
+## Deploy behind an existing TLS proxy
+
+Use only an approved immutable image digest. The [Compose definition](../deploy/compose.yaml)
+expects an existing Traefik Docker network, a `websecure` entrypoint, DNS and a
+valid certificate for the selected hostname. No host port is published.
+Restrict access to the Docker network and daemon. The health endpoint is public
+and contains no tenant data. The router checks `/health` every 15 seconds with a
+3-second timeout. Preserve HTTP Basic authorization and unbuffered SSE through
+the proxy. Never send reviewer credentials over plain HTTP.
+
+1. Set `RIPPLE_IMAGE` to the approved image including its digest,
+   `RIPPLE_HOST` to the hostname, `TRAEFIK_NETWORK` to the existing network
+   and `RIPPLE_TENANT` to a stable identifier. Use one replica and one volume
+   per tenant. Never reuse the same volume with another tenant.
+2. Provision a JSON object mapping individual reviewer IDs to unique random
+   passwords of at least 16 bytes in a secret file outside the checkout.
+   Set `RIPPLE_REVIEWERS_FILE` to its absolute path. Grant read access only
+   to the operator and container UID 10001, for example owner 10001 and
+   mode 0400 on rootful Docker. File-backed Compose secrets preserve the host
+   file's ownership. Adjust for user namespaces. Keep credentials out of build
+   arguments, labels, logs and browser assets. Recreate after rotation.
+3. Validate the resolved configuration, then launch on the approved host.
+   Use a stable project name for all subsequent operations.
+
+```sh
+docker compose -p ripple -f deploy/compose.yaml config -q
+docker compose -p ripple -f deploy/compose.yaml up -d
+curl --fail --silent --show-error "https://$RIPPLE_HOST/health"
+```
+
+Check that unauthenticated `/` returns 401. Sign in, refresh the archived
+listing, run a preview and check 50 newly eligible, 149 unchanged, one unclear
+and zero losing eligibility. Verify the replay indicator and the same run ID
+after a controlled restart. Health alone does not verify authentication or
+data access. Without tenant configuration the image exposes only health.
+
+## Backup, restore and rollback
+
+Drain requests, record the current image and evaluator digests, then stop
+the service before copying any files. Capture the entire `/data` volume,
+including both databases, any journal files and the document archive.
+Protect backups as confidential data. Keep secret backups separate.
+
+```sh
+umask 077
+docker compose -p ripple -f deploy/compose.yaml stop ripple
+backup=$(mktemp -d)
+docker compose -p ripple -f deploy/compose.yaml cp -a ripple:/data/. "$backup/"
+```
+
+Use a privileged backup operator able to preserve numeric ownership.
+Verify the policy database, operations database and documents are present.
+Encrypt the snapshot in backup storage and verify its checksum. Start the
+existing service again when the snapshot is complete.
+
+For a restore drill use a distinct project, fresh empty volume and isolated
+network with proxy routing disabled. Set the saved image digest, reviewer
+file and original tenant. Create the stopped service with `docker compose
+create`, copy the snapshot back with `docker compose cp -a` into
+`ripple:/data/`, and verify ownership by UID/GID 10001. Start only this
+instance on its volume. Check the saved run, diff, source digest and holds.
+Do not point an older binary at a database migrated by a newer release.
+To roll back, stop the failed deployment, restore the matching pre-upgrade
+snapshot to a fresh volume, verify the previous digest and repeat the drill
+before switching traffic. Preserve the failed volume for investigation and
+reconcile decisions created after the snapshot before resuming work.
+
+## Provider boundaries
+
+Keep this deployment in replay. Live probes require separate account approval,
+provider eligibility, quota and cost checks. Do not add live keys to this
+Compose file. The [runner](../internal/impact/runner.go) bounds execution to
+two minutes, sandbox lifetime to three minutes, cleanup to 20 seconds, each
+input and artifact to 8 MiB and output to 64 KiB. Reconcile uncertain resource
+IDs before retrying. Never repeat an ambiguous allocation. Review training
+settings and disable overages before enabling any eligible inference client.
+Use only the archived public evidence and synthetic fixtures.
+
+## Local verification record
+
+The 12 December 2026 Linux amd64 packaging check used the scoped replay
+routes from issue #16. The release build completed with the pinned images.
+The [restart check](../deploy/smoke.py) recovered the same 200-case summary,
+diff and run ID. Its packaged evaluator SHA-256 was
+`a0c145b38b16d02fc92637c6e86827783e977c0d9b78aa28181045e6be6305fd`.
+Running the scratch artifact with Docker networking disabled produced a
+passing report with SHA-256
+`51ba7445c6bf2c10cfc0fab56a4c0b5afdebf63380db02ac28b62ba00d6c7a27`.
+Recompute both hashes for each release. Compose configuration validation
+passed locally. The TLS proxy, live providers and off-host restore remain
+deployment checks.
