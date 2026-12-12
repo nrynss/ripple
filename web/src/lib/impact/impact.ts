@@ -2,7 +2,7 @@ import policy from '../../../../testdata/rules/new-policy.json'
 import { groups, type Answer, type Group } from '../../fixtures'
 import { review } from '../review/review'
 
-export type Row = { id: string, group: Group, held: boolean }
+export type Row = { id: string, decision_id?: string, group: Group, held: boolean }
 export type Summary = { run_id: string, active: boolean, cases: Row[], counts: Record<Group, number> }
 type Evidence = Record<string, { passage: string, location: string }>
 type Result = { verdict: string, matched: string[], failed: string[], missing: string[] }

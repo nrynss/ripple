@@ -19,6 +19,7 @@ import (
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/monitor"
+	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/web"
 )
 
@@ -71,6 +72,9 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		return nil, errors.New("wrong workspace tenant")
 	}
 	a := &API{tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, runner: &impact.Runner{DB: c.DB, Provider: &impact.ReplayProvider{}}}
+	if err := outreach.Init(ctx, c.DB); err != nil {
+		return nil, err
+	}
 	if err := a.prepareReplay(ctx, c.Directory); err != nil {
 		return nil, err
 	}
@@ -119,6 +123,8 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "GET /api/impact", a.impactSummary)
 	handle(m, "GET /api/runs/{id}/cases/{case}", a.caseDetail)
 	handle(m, "POST /api/runs/{id}/cases/{case}/clear", a.clearHold)
+	handle(m, "POST /api/runs/{id}/cases/{case}/outreach", a.outreach)
+	handle(m, "POST /api/runs/{id}/cases/{case}/outreach/approve", a.outreach)
 	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
