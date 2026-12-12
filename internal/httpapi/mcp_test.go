@@ -68,6 +68,9 @@ func TestAssistant(t *testing.T) {
 		if result.IsError == ok {
 			t.Fatalf("%s expected success=%v got %.120s", name, ok, text)
 		}
+		if ok && !strings.HasPrefix(text, `{"mode":"replay",`) {
+			t.Fatalf("%s lacks provenance: %.120s", name, text)
+		}
 		return text
 	}
 	empty := map[string]string{}
@@ -86,7 +89,7 @@ func TestAssistant(t *testing.T) {
 	if err = json.Unmarshal([]byte(request(t, s, "alice", "GET", "/api/impact", "", "", 200)), &ui); err != nil {
 		t.Fatal(err)
 	}
-	if err = json.Unmarshal([]byte(call(owner, "get_impact_preview", empty, true)), &assistant); err != nil || ui.RunID != run.RunID || assistant.RunID != ui.RunID || !maps.Equal(ui.Counts, assistant.Counts) {
+	if err = json.Unmarshal([]byte(call(owner, "get_impact_preview", empty, true)), &struct{ Result *impactView }{&assistant}); err != nil || ui.RunID != run.RunID || assistant.RunID != ui.RunID || !maps.Equal(ui.Counts, assistant.Counts) {
 		t.Fatal("manifest mismatch", err)
 	}
 	input := map[string]string{"run_id": run.RunID, "case_id": "SYN-003"}

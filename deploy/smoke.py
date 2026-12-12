@@ -36,7 +36,7 @@ def verify(image, work):
     credentials.chmod(0o444)
     cid = docker("run", "-d", "--rm", "--read-only", "--tmpfs", "/tmp",
                  "--mount", f"type=bind,src={credentials},dst=/run/secrets/reviewers.json,readonly",
-                 "--mount", "type=volume,dst=/data", "-e", "RIPPLE_TENANT=smoke",
+                 "--mount", "type=volume,dst=/data", "-e", "RIPPLE_TENANT=smoke", "-e", "RIPPLE_MODE=replay",
                  "-p", "127.0.0.1::8080", image)
     try:
         address = docker("port", cid, "8080/tcp")

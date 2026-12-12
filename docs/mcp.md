@@ -1,7 +1,7 @@
 # Scoped assistant access
 
 Ripple exposes nine tools over stateless Streamable HTTP at `POST /mcp`.
-The workspace runs a historical replay on synthetic records. Human approvals,
+The workspace runs in [replay or live mode](operations.md#choose-a-mode) on synthetic records. Human approvals,
 clearing holds and launching previews require the browser API. Neither a
 send operation nor arbitrary URLs, files, SQL or shell commands are tools.
 
@@ -28,14 +28,17 @@ discovery. Keep the UI password out of the assistant.
 
 ## Tool contracts
 
-Use `tools/list` for the input schemas. Results are JSON in text content.
+Use `tools/list` for the input schemas. Results are JSON in text content. Each is
+wrapped as `{"mode":"replay","result":…}`, where `mode` is `replay` or `live`. In
+a workspace without a reviewed amendment, tools that need one return an error
+naming the mode and the reason.
 Read a preview after a human starts one. The UI and assistant share the
 same ownership checks, verified manifest and run ID.
 
 | Tool | Example arguments | Result |
 |---|---|---|
 | list_monitored_schemes | `{}` | Scheme identifiers |
-| check_for_updates | `{}` | Fixed replay monitor history after refresh |
+| check_for_updates | `{}` | Source documents after a refresh. Replay uses a fixed listing. |
 | list_pending_amendments | `{}` | Pending or blocked candidate references |
 | get_amendment_diff | `{}` | Baseline, candidate, clauses and tests |
 | get_impact_preview | `{}` | Run ID, counts, mode and active flag |

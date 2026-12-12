@@ -1,8 +1,52 @@
-# Operating the synthetic replay
+# Operating Ripple
 
-The packaged workspace serves one tenant and runs the archived PM-JAY replay.
-The network integrations are disabled. Replay uses the linked Go evaluator
-in process. The Linux executable is packaged and hashed separately for the
+The packaged workspace serves one tenant in the mode you choose. No build or
+test here contacts a paid provider.
+
+## Choose a mode
+
+Set `RIPPLE_MODE` to `replay` or `live`. There is no default, and a configured
+workspace refuses to start without one. The mode appears on every screen, in
+job progress, in run manifests and in every [assistant result](mcp.md#tool-contracts).
+
+| | `replay` | `live` |
+|---|---|---|
+| Source | The archived PM-JAY release | Official PIB releases, when a client calls `check_for_updates` or `POST /api/monitor`. The screens have no control for this. |
+| Extraction | Recorded replies | SubQ Savant, with `OPENCODE_API_KEY` |
+| Sandbox | The linked evaluator, in process | Sandcovery, with `SANDCOVERY_API_KEY` |
+| Translation | A local fixture | Manual queue until a provider is approved |
+
+Replay ignores provider keys in the environment and makes no network calls.
+Live lists each missing setting under **Unavailable** and keeps the rest of the
+workspace and `/health` running. It never shows replay data in place of a
+missing result. Live extraction is not connected yet, so a live workspace has no
+amendment to review. That work is [T8.4](https://github.com/nrynss/ripple/issues/53).
+
+The first start ties `RIPPLE_DATA_DIR` to its mode. Use a separate directory or
+volume for each. The service refuses to open one in the other mode, and treats
+data created before modes existed as a replay. If policy history or documents
+remain without `operations.sqlite`, neither mode starts. Restore the whole
+directory, or use a new one.
+
+To start live locally, set `RIPPLE_TENANT`, `RIPPLE_DATA_DIR` and
+`RIPPLE_EVALUATOR` as in the [demo](demo.md#start-the-workspace). Then load the
+keys from the [keyring](credentials.md). The command stops if a named key is
+missing, so leave out any you want to run without:
+
+```sh
+RIPPLE_MODE=live python3 scripts/credentials.py run \
+  OPENCODE_API_KEY SANDCOVERY_API_KEY RIPPLE_REVIEWERS RIPPLE_MCP_TOKENS -- ./ripple
+```
+
+Live waits up to two seconds for Sandcovery to confirm that earlier sandboxes
+were removed, then starts and keeps checking. The sandbox stays unavailable until
+that succeeds. If the check fails, restore the connection and restart. It covers
+only sandboxes whose ID was recorded. If the reply to a create request was lost,
+check Sandcovery yourself.
+
+## The packaged replay
+
+Replay uses the linked Go evaluator in process. The Linux executable is packaged and hashed separately for the
 sandbox contract. No build or test here deploys a service, registers a tool,
 calls a paid provider or sends outreach.
 
@@ -52,8 +96,8 @@ the proxy. Never send reviewer credentials over plain HTTP.
 
 1. Set `RIPPLE_IMAGE` to the approved image including its digest,
    `RIPPLE_HOST` to the hostname, `TRAEFIK_NETWORK` to the existing network
-   and `RIPPLE_TENANT` to a stable identifier. Use one replica and one volume
-   per tenant. Never reuse the same volume with another tenant.
+   and `RIPPLE_TENANT` to a stable identifier. Set `RIPPLE_MODE=replay`.
+   Use one replica and one volume per tenant. Never reuse the same volume with another tenant.
 2. Provision a JSON object mapping individual reviewer IDs to unique random
    passwords of at least 16 bytes in a secret file outside the checkout.
    Set `RIPPLE_REVIEWERS_FILE` to its absolute path. Grant read access only
@@ -122,6 +166,21 @@ settings and disable overages before enabling any eligible inference client.
 Use only the archived public evidence and synthetic fixtures.
 
 ## Local verification record
+
+The mode checks ran on 12 December 2026 with the built service in a network
+namespace that had only loopback. Keys were absent.
+
+| Check | Result |
+|---|---|
+| No configuration | `/health` returned 200 |
+| Workspace without a mode | Refused to start |
+| Replay | 50 newly eligible, 149 unchanged, one unclear and none losing eligibility. The same run and result returned after a restart. |
+| Live without keys | `/health` returned 200. Extraction, sandbox and translation were listed as unavailable. |
+| Live preview and source check | Both returned 503. No replay result appeared. |
+| Live on replay data, and the reverse | Refused to start |
+
+[Mode tests](../internal/httpapi/mode_test.go) also cover invalid modes, older
+data directories, an unconfirmed sandbox cleanup and keys leaking into replies.
 
 The 12 December 2026 Linux amd64 packaging check used the scoped replay
 routes from issue #16. The release build completed with the pinned images.

@@ -5,6 +5,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -50,6 +52,7 @@ func TestHealthWithoutCredentials(t *testing.T) {
 func TestFromEnv(t *testing.T) {
 	dir := t.TempDir()
 	env := map[string]string{
+		"RIPPLE_MODE":        "live",
 		"RIPPLE_ADDR":        "localhost:9090",
 		"RIPPLE_DATA_DIR":    dir,
 		"RIPPLE_EVALUATOR":   "bin/eval",
@@ -63,7 +66,47 @@ func TestFromEnv(t *testing.T) {
 		cfg.DocumentsDir != filepath.Join(dir, "documents") {
 		t.Fatal("address or file configuration ignored")
 	}
+	if cfg.Mode != "live" {
+		t.Fatal("mode ignored")
+	}
 	if cfg.OpenCodeAPIKey != "model-test" || cfg.Sandcovery.APIKey != "sandbox-test" {
 		t.Fatal("provider configuration ignored")
+	}
+}
+
+func TestOpenServerModes(t *testing.T) {
+	dir := t.TempDir()
+	evaluator := filepath.Join(dir, "ripple-eval")
+	if err := os.WriteFile(evaluator, []byte("offline-fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	open := func(mode, data string) (int, error) {
+		env := map[string]string{"RIPPLE_MODE": mode, "RIPPLE_DATA_DIR": data, "RIPPLE_EVALUATOR": evaluator,
+			"RIPPLE_TENANT": "tenant", "RIPPLE_REVIEWERS": `{"alice":"synthetic-test-only"}`,
+			// Replay must start without passing on keys found in the environment.
+			"OPENCODE_API_KEY": "model-test"}
+		srv, closeServer, err := OpenServer(t.Context(), FromEnv(func(k string) string { return env[k] }))
+		if err != nil {
+			return 0, err
+		}
+		defer closeServer()
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))
+		return rec.Code, nil
+	}
+	if _, err := open("", filepath.Join(dir, "unset")); err == nil {
+		t.Fatal("started a workspace without a mode")
+	}
+	for _, mode := range []string{"replay", "live"} {
+		data := filepath.Join(dir, mode)
+		if err := os.Mkdir(data, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if code, err := open(mode, data); err != nil || code != http.StatusOK {
+			t.Fatal(mode, code, err)
+		}
+	}
+	if _, err := open("live", filepath.Join(dir, "replay")); err == nil {
+		t.Fatal("mixed live and replay data")
 	}
 }

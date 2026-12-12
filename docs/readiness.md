@@ -3,7 +3,7 @@
 Recorded for [T8.1](https://github.com/nrynss/ripple/issues/49) with the
 [preflight](credentials.md#check-readiness) between 16:55 and 17:15 UTC, plus a read-only look
 at the deployment host. No prompt was sent, no sandbox was created and no DNS
-record was changed. Live work stays blocked where a row says so.
+record was changed. The DNS row was updated later that day. Live work stays blocked where a row says so.
 
 | Dependency | Status | Evidence or gap | Owner and resolution |
 |---|---|---|---|
@@ -20,7 +20,7 @@ record was changed. Live work stays blocked where a row says so.
 | Reviewer sign-in | Configured | One reviewer stored. The value meets the service's rules. | None |
 | Assistant tokens | **Blocked** | One token stored. The container start script does not load it yet. | [T8.9](https://github.com/nrynss/ripple/issues/54): load it from a secret file. |
 | Deployment host | Configured | Linux amd64, Docker 29.1.3, Compose 2.40.3, 2.7 GB memory available and 30 GB disk free. The proxy network exists. | None |
-| DNS | **Missing** | `ripple.nryn.dev` is proposed and has no record. The stored token can read the zone and lists edit permission. | [T8.9](https://github.com/nrynss/ripple/issues/54) |
+| DNS | Configured | `ripple.nryn.dev` was created on 12 December 2026, proxied through Cloudflare like the host's other sites. It resolves and serves HTTPS, and returns 404 until Ripple is deployed. | None |
 | TLS | **Blocked** | Traefik issues valid Let's Encrypt certificates to its other sites. Ripple's [Compose file](../deploy/compose.yaml) names no certificate resolver, so it would get Traefik's default certificate. | [T8.9](https://github.com/nrynss/ripple/issues/54): set the `letsencrypt` resolver |
 
 The Cloudflare token can also edit firewall rules, zone settings and Workers.

@@ -26,7 +26,7 @@ In the same Bash session, choose a disposable password of at least 16 ASCII lett
   printf '\n'
   [[ "$password" =~ ^[A-Za-z0-9]{16,}$ ]] || exit 1
   export RIPPLE_REVIEWERS="{\"reviewer\":\"$password\"}"
-  export RIPPLE_TENANT=demo RIPPLE_DATA_DIR="$run/data"
+  export RIPPLE_MODE=replay RIPPLE_TENANT=demo RIPPLE_DATA_DIR="$run/data"
   export RIPPLE_EVALUATOR="$run/ripple-eval" RIPPLE_ADDR=127.0.0.1:18742
   unset RIPPLE_MCP_TOKENS
   exec "$run/ripple"

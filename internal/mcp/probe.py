@@ -41,7 +41,9 @@ async def probe(url, password, token):
                 assert len(tools.tools) == 9
                 result = await session.call_tool("get_impact_preview", {})
                 assert not result.isError
-                preview = json.loads(result.content[0].text)
+                envelope = json.loads(result.content[0].text)
+                assert envelope["mode"] == "replay"
+                preview = envelope["result"]
                 assert run_id == preview["run_id"] == impact["run_id"]
                 assert preview["counts"] == impact["counts"]
                 print("Nine tools. Matching run ID and counts.", preview["counts"])
@@ -58,6 +60,7 @@ if __name__ == "__main__":
             cwd=directory,
             env=dict(
                 RIPPLE_ADDR=address,
+                RIPPLE_MODE="replay",
                 RIPPLE_TENANT="probe",
                 RIPPLE_REVIEWERS=json.dumps({"demo": password}),
                 RIPPLE_MCP_TOKENS=json.dumps({"demo": token}),

@@ -39,7 +39,7 @@ func (a *API) openApproval(ctx context.Context, dir string) error {
 	a.activator = &history.Activator{
 		History: a.history, DB: a.db, Now: time.Now,
 		Inputs: func(context.Context) (history.Pins, error) {
-			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(a.cases), EvaluationDate: reviewed.EffectiveFrom, Mode: "replay"}, nil
+			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(a.cases), EvaluationDate: reviewed.EffectiveFrom, Mode: a.mode}, nil
 		},
 		VerifyEvidence: func(_ context.Context, e policy.Evidence) error {
 			if e != reviewed.Evidence["baseline"] && e != reviewed.Evidence["expansion"] {
@@ -72,6 +72,10 @@ type reviewState struct {
 func (a *API) reviewState(ctx context.Context, u Reviewer) (reviewState, error) {
 	c := a.candidate
 	state := reviewState{Candidate: c, Reviewer: u.ID}
+	if !a.hasAmendment() {
+		state.Status = "none"
+		return state, nil
+	}
 	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? ORDER BY rowid DESC LIMIT 1`, u.Tenant, u.ID).Scan(&state.Latest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err

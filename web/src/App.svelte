@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { ArrowRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays } from '@lucide/svelte'
+  import { ArrowRight, ChartColumn, Database, FileCheck2, History, Inbox, Mail, CalendarDays, Radio } from '@lucide/svelte'
   import { loadAnswers, groups, type Group } from './fixtures'
   import evidence from '../../testdata/policy/evidence.json'
   import Outreach from './lib/outreach/Outreach.svelte'
   import Impact from './lib/impact/Impact.svelte'
   import Review from './lib/review/Review.svelte'
   import { review } from './lib/review/review'
+  import Live from './lib/Live.svelte'
+  import { workspace } from './lib/workspace'
 
   const routes = [
     { id: 'inbox', name: 'Inbox', title: 'Amendment inbox', icon: Inbox },
@@ -21,10 +23,27 @@
     request.catch(() => {}) // the await blocks below render the error
     return request
   }
+  let mode = $state(workspace())
   let amendment = $state(loadReview())
   let request = $state(loadAnswers())
   let heading: HTMLHeadingElement
+  // The service can restart in the other mode while this tab stays open. Keep
+  // the current view if the check fails, since its label is still accurate.
+  let checks = 0
+  async function recheck() {
+    const check = ++checks
+    const next = workspace()
+    try {
+      const now = await next
+      const before = await mode.catch(() => null)
+      if (check !== checks) return // a newer check decides
+      if (JSON.stringify(now) === JSON.stringify(before)) return
+      mode = next
+      amendment = loadReview()
+    } catch {}
+  }
   function navigate() {
+    void recheck()
     route = current()
     if (route.id === 'inbox' || route.id === 'review') amendment = loadReview()
     heading.focus({ preventScroll: true })
@@ -32,7 +51,7 @@
   }
 </script>
 
-<svelte:window onhashchange={navigate} />
+<svelte:window onhashchange={navigate} onfocus={recheck} />
 <svelte:head><title>{route.title} · Ripple</title></svelte:head>
 
 <header>
@@ -52,16 +71,29 @@
     </nav>
     <div class="modes">
       <span><Database size={15}/>Synthetic data</span>
-      <span><History size={15}/>Historical replay</span>
+      {#await mode}
+        <span>Loading mode…</span>
+      {:then w}
+        {#if w.mode === 'live'}<span><Radio size={15}/>Live</span>{:else}<span><History size={15}/>Historical replay</span>{/if}
+      {:catch}
+        <span>Mode unavailable</span>
+      {/await}
     </div>
   </div>
 </header>
 <main class="wrap">
   <div class="heading">
     <h1 tabindex="-1" bind:this={heading}>{route.title}</h1>
-    <time datetime={evidence.evaluation_date}><CalendarDays size={17}/>29 October 2024</time>
+    {#await mode then w}{#if w.mode === 'replay'}<time datetime={evidence.evaluation_date}><CalendarDays size={17}/>29 October 2024</time>{/if}{:catch}{/await}
   </div>
 
+  <!-- The replay views below hold bundled examples, so a live workspace must never render them. -->
+  {#await mode}
+    <section role="status">Loading workspace…</section>
+  {:then w}
+  {#if w.mode === 'live'}
+    <Live data={w}/>
+  {:else}
   {#await request}
     <section role="status">Loading synthetic cases…</section>
   {:then rows}
@@ -118,6 +150,13 @@
     <section>
       <p role="alert">Could not load the synthetic cases.</p>
       <button class="action" onclick={() => request = loadAnswers()}>Try again</button>
+    </section>
+  {/await}
+  {/if}
+  {:catch}
+    <section>
+      <p role="alert">Could not confirm whether this workspace is live or a replay.</p>
+      <button class="action" onclick={() => { checks++; mode = workspace() }}>Check again</button>
     </section>
   {/await}
 </main>
