@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowRight } from '@lucide/svelte'
   import { extractions, releaseURL, type Extraction, type Workspace } from './workspace'
-  import { post } from './review/review'
+  import { post, Refused } from './review/review'
 
   const { data, changed }: { data: Workspace, changed: () => void } = $props()
   const ready = $derived(!data.unavailable.some(g => g.capability === 'extraction'))
@@ -13,7 +13,7 @@
   let stale = $state(false)
   const busy = $derived(list.some(e => e.status === 'running' || e.status === 'proposing'))
   const labels: Record<string, string> = {
-    running: 'Reading', proposing: 'Adding to policy history', reviewed: 'Ready for review',
+    running: 'Reading', proposing: 'Adding to policy history', reviewed: 'Draft passed model review', replaced: 'Replaced by a newer draft',
     needs_review: 'No draft', irrelevant: 'Not about this scheme', interrupted: 'Interrupted',
   }
 
@@ -39,13 +39,21 @@
     problem = ''
     try {
       await post('/api/amendments', { release_id: release.trim(), effective_from: date })
-    } catch { problem = 'This release could not be read. Check the number and date, then reload.' }
+    } catch (e) {
+      problem = e instanceof Refused && e.message ? 'Not started: ' + e.message + '.' : 'The request could not be confirmed. Check the list below before trying again.'
+    }
     await load()
     sending = false
   }
 </script>
 
-{#if data.amendment}
+{#if data.approved}
+  <section>
+    <h2>Amendment approved</h2>
+    <p>This workspace keeps its approved amendment. Use a new data directory to draft another.</p>
+    <a class="action" href="#impact">View impact <ArrowRight size={18}/></a>
+  </section>
+{:else if data.amendment}
   <section>
     <h2>Amendment ready</h2>
     <p>Drafted from an official release. A reviewer must run a preview and approve it.</p>
@@ -59,8 +67,9 @@
 {/if}
 {#if ready}
   <section>
-    <h2>Read an official release</h2>
-    <p>Enter the PRID number from a Press Information Bureau address. The public text is sent to the language model. Case records never are.</p>
+    <h2>{data.approved ? 'Releases read' : 'Read an official release'}</h2>
+    <p hidden={data.approved}>Enter the PRID number from a Press Information Bureau address. The public text is sent to the language model. Case records never are.</p>
+    {#if !data.approved}
     <form onsubmit={read}>
       <label>Release number
         <input inputmode="numeric" pattern="[0-9]{'{1,12}'}" required bind:value={release}>
@@ -70,6 +79,7 @@
       </label>
       <button class="action" disabled={sending || busy}>{busy ? 'Reading a release…' : 'Read release'}</button>
     </form>
+    {/if}
     {#if problem}<p role="alert">{problem}</p>{/if}
     {#if stale}<p role="alert">Could not load the latest status.</p>{/if}
     {#if list.length}

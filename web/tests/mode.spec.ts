@@ -93,7 +93,7 @@ test('a reviewer reads a release and reviews its own evidence', async ({ page })
   await expect(page.getByText('confirmed by alice')).toBeVisible()
   const location = 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069177&lang=1&reg=3'
   const baseline = { passage:'Earlier result.', location:'synthetic', source_sha256:'a' }
-  await page.route('**/api/review', r => r.fulfill({ json: { status:'pending', reviewer:'alice', latest:'', candidate:{
+  await page.route('**/api/review', r => r.fulfill({ json: { status:'pending', reviewer:'alice', latest:'', dated_by:'alice', candidate:{
     branch:'b', base_commit:'before', candidate_commit:'after', changes:[{ clause_id:'expansion', kind:'added' }],
     old_policy:{ effective_from:'2024-10-29', evidence:{ baseline }, expression:{ op:'eq' } },
     new_policy:{ effective_from:'2024-10-28', evidence:{ baseline, expansion:{ passage:'Seniors aged 75 and above.', location, source_sha256:'b' } },
@@ -104,7 +104,7 @@ test('a reviewer reads a release and reviews its own evidence', async ({ page })
   await expect(page.getByText('Amendment ready')).toBeVisible({ timeout:10000 })
   await page.getByRole('link', { name:'Review amendment' }).click()
   await expect(page.getByText('include everyone aged 75 or older')).toBeVisible()
-  await expect(page.getByText('Effective 2024-10-28')).toBeVisible()
+  await expect(page.getByText('Effective 2024-10-28')).toContainText('alice supplied this date')
   await expect(page.getByRole('link', { name:/PIB release/ })).toHaveAttribute('href', location)
   await expect(page.locator('main')).not.toContainText(/replay|Background/i)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
@@ -117,4 +117,22 @@ test('a failed extraction gives its reason and allows another try', async ({ pag
   await expect(page.getByText('effective date requires manual confirmation')).toBeVisible()
   await expect(page.getByRole('button', { name:'Read release' })).toBeEnabled()
   await expect(page.locator('body')).not.toContainText(/SYN-|Historical replay/)
+})
+
+test('a refusal shows its reason and an approved workspace offers no new draft', async ({ page }) => {
+  let approved = false
+  await page.route('**/api/workspace', r => r.fulfill({ json: { ...live(true), approved } }))
+  await page.route('**/api/amendments', r => r.request().method() === 'GET'
+    ? r.fulfill({ json: [draft('reviewed'), { ...draft('replaced'), id:'e0' }] })
+    : r.fulfill({ status:409, body:'another release is being read\n' }))
+  await page.goto('/')
+  await expect(page.getByText('Replaced by a newer draft')).toBeVisible()
+  await page.getByLabel('Release number').fill('1')
+  await page.getByRole('button', { name:'Read release' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Not started: another release is being read.')
+  approved = true
+  await page.reload()
+  await expect(page.getByText('Amendment approved')).toBeVisible()
+  await expect(page.getByRole('button', { name:'Read release' })).toHaveCount(0)
+  await expect(page.locator('main')).not.toContainText('must run a preview')
 })

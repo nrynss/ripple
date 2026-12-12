@@ -15,7 +15,7 @@ type Candidate = {
   changes: { clause_id: string, kind: string }[]
 }
 export type Review = {
-  candidate: Candidate, reviewer: string, latest: string, status: string
+  candidate: Candidate, reviewer: string, latest: string, status: string, dated_by?: string
 }
 export type Snapshot = {
   run_id: string, revision: number, stage: string, mode: string
@@ -55,12 +55,15 @@ export async function review(): Promise<Review> {
   return data
 }
 
+// The server's own explanation, which is fixed text safe to show.
+export class Refused extends Error {}
+
 export async function post(path: string, body?: unknown) {
   const res = await fetch(path, {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
   })
-  if (!res.ok) throw new Error('Refresh the review')
+  if (!res.ok) throw new Refused((await res.text()).trim().slice(0, 300))
   return res.json()
 }
 

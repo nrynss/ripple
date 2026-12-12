@@ -205,3 +205,33 @@ func TestTamperedPassageAndDigest(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestConditional(t *testing.T) {
+	const quote = "all senior citizens aged 70 years and above"
+	for text, want := range map[string]bool{
+		"The PM launched cover for " + quote + ". This helps all senior citizens regardless of income.":                 false,
+		"Unless it rains, trains run. Officials spoke. The PM launched cover for " + quote + ". It helps. If so, good.": false,
+		quote: false,
+		"Cover for " + quote + ", with the exception of those in another scheme.":               true,
+		"Cover for " + quote + ", provided they are not in another scheme.":                     true,
+		"Cover for " + quote + " if they are not covered.":                                      true,
+		"Cover for " + quote + " whose income is below 3 lakh.":                                 true,
+		"Cover for " + quote + ", said Dr. Rao, except those in another scheme.":                true,
+		"Cover for " + quote + ". Those in another scheme are excluded.":                        true,
+		"Cover for " + quote + ". The scheme was not implemented in two states.":                true,
+		"Cover for " + quote + ". It helps. Later, cover for " + quote + " unless they refuse.": true,
+	} {
+		if conditional(text, quote) != want {
+			t.Errorf("want %v: %s", want, text)
+		}
+	}
+}
+
+func TestStatedDate(t *testing.T) {
+	if states("From 29 October 2024", "2024-10-09") || states("ref 12024-10-29", "2024-10-29") {
+		t.Fatal("matched part of another date")
+	}
+	if !states("From 29 October 2024, all", "2024-10-29") || !states("(2024-10-29)", "2024-10-29") {
+		t.Fatal("missed a stated date")
+	}
+}

@@ -26,17 +26,21 @@ missing result.
 A live workspace starts without an amendment. On the Inbox screen, enter the PRID
 number from a Press Information Bureau address. If the release does not state an
 effective date, enter the one you have confirmed. Ripple fetches that release from
-the official site, archives it and drafts in the background. Only public text goes
-to the model. See the [live extraction results](extraction.md).
+the official site, archives it and drafts in the background. The
+model receives that public text and the date, and nothing about your cases. See the [live extraction results](extraction.md).
 
 - A draft needs an exact quotation from the archived release, a separate model
   review and Ripple's own checks. Otherwise the request ends with a reason and
   no draft. Nothing falls back to the replay.
-- A rule can hold earlier coverage and age limits only. A quoted sentence that
-  contains a condition such as "except" or "unless" is refused.
-- The synthetic cases are dated 29 October 2024 and expect an age limit of 70.
-  A rule that starts later is refused, and another limit fails its preview.
-- Until someone approves an amendment, reading another release replaces it.
+- A rule can hold earlier coverage and age limits only. Ripple refuses a quoted
+  sentence when it, or the next one, contains a common condition such as
+  "except", "unless" or "if". It cannot recognize every exclusion, so read the
+  whole release before you approve.
+- The earlier rule and the synthetic cases are dated 29 October 2024, so no other
+  start date is accepted. The cases expect an age limit of 70, so another limit
+  fails its preview.
+- Rule review names the person who supplied the date, if the release did not.
+- Until someone approves an amendment, a new draft replaces it. You can read the same release again.
   Approval closes the workspace to further drafts.
 - If the service stops while the model is answering, the request is marked
   interrupted. It is never repeated automatically. A draft that had already

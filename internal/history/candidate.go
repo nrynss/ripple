@@ -28,7 +28,7 @@ type Candidate struct {
 
 var (
 	schemeName           = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	candidateBranch      = regexp.MustCompile(`^candidate/([a-z][a-z0-9_-]{0,63})/([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9a-f]{64})$`)
+	candidateBranch      = regexp.MustCompile(`^candidate/([a-z][a-z0-9_-]{0,63})/([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9a-f]{64})(?:-[0-9a-f]{12})?$`)
 	ErrCandidateConflict = errors.New("history: candidate already exists with different inputs")
 	ErrStaleBase         = errors.New("history: approved base moved")
 )
@@ -135,6 +135,17 @@ func cites(p policy.Policy, digest string) bool {
 // branch is immutable: repeat ingestion returns the original commit, while
 // different content for one source requires explicit reconciliation.
 func (s *Store) Propose(ctx context.Context, scheme, base, sourceSHA256 string, p policy.Policy, tests []byte) (Candidate, error) {
+	return s.propose(ctx, scheme, base, sourceSHA256, p, tests, false)
+}
+
+// Revise proposes another reading of a source beside the first one. Its branch
+// is named after the rule's content, so repeating it returns the same commit
+// and no earlier candidate changes.
+func (s *Store) Revise(ctx context.Context, scheme, base, sourceSHA256 string, p policy.Policy, tests []byte) (Candidate, error) {
+	return s.propose(ctx, scheme, base, sourceSHA256, p, tests, true)
+}
+
+func (s *Store) propose(ctx context.Context, scheme, base, sourceSHA256 string, p policy.Policy, tests []byte, revise bool) (Candidate, error) {
 	raw, err := canonical(scheme, p)
 	if err != nil {
 		return Candidate{}, err
@@ -143,6 +154,9 @@ func (s *Store) Propose(ctx context.Context, scheme, base, sourceSHA256 string, 
 		return Candidate{}, errors.New("history: missing source or untrusted tests")
 	}
 	branch := "candidate/" + scheme + "/" + p.EffectiveFrom + "-" + sourceSHA256
+	if revise {
+		branch += fmt.Sprintf("-%x", sha256.Sum256(raw))[:13]
+	}
 	var c Candidate
 	err = s.onMain(ctx, func(tx *sql.Tx) error {
 		_, err := head(ctx, tx, branch)

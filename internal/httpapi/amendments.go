@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -37,10 +38,19 @@ const (
 	running     = "running"
 	proposing   = "proposing"
 	interrupted = "interrupted"
-	notProposed = "the draft could not be added to the policy history, perhaps because this release and date already have one"
+	replaced    = "replaced"
 	// Extraction makes at most four model calls of up to ten minutes each.
 	extractionTimeout = 45 * time.Minute
 )
+
+var errDecided = errors.New("another amendment is already approved")
+
+func proposalFailure(err error) string {
+	if errors.Is(err, errDecided) {
+		return "another amendment was approved first"
+	}
+	return "the draft could not be added to the policy history"
+}
 
 var releaseID = regexp.MustCompile(`^[0-9]{1,12}$`)
 
@@ -76,7 +86,7 @@ func (a *API) openExtraction(ctx context.Context) error {
 		if status != proposing {
 			return err
 		}
-		if err := a.finish(ctx, id, agent.NeedsReview, "proposal", notProposed); err != nil {
+		if err = a.finish(ctx, id, agent.NeedsReview, "proposal", proposalFailure(err)); err != nil {
 			return err
 		}
 	}
@@ -105,8 +115,8 @@ func (a *API) decided(ctx context.Context, except string) (bool, error) {
 func (a *API) adopt(ctx context.Context, id string) error {
 	a.mu.Lock() // an approval must not land while its amendment is replaced
 	defer a.mu.Unlock()
-	var source, raw string
-	if err := a.db.Reader().QueryRowContext(ctx, `SELECT source_sha256,candidate_json FROM extractions WHERE id=?`, id).Scan(&source, &raw); err != nil {
+	var source, raw, date, reviewer string
+	if err := a.db.Reader().QueryRowContext(ctx, `SELECT source_sha256,candidate_json,effective_from,reviewer FROM extractions WHERE id=?`, id).Scan(&source, &raw, &date, &reviewer); err != nil {
 		return err
 	}
 	p, err := policy.Parse([]byte(raw))
@@ -118,9 +128,12 @@ func (a *API) adopt(ctx context.Context, id string) error {
 		return err
 	}
 	if other, err := a.decided(ctx, c.CandidateCommit); err != nil || other {
-		return errors.Join(err, errors.New("another amendment is already approved"))
+		return cmp.Or(err, errDecided)
 	}
-	if err := a.openApproval(ctx, c, func(ctx context.Context, e policy.Evidence) error {
+	if date == "" {
+		reviewer = "" // the release itself gives the date
+	}
+	if err := a.openApproval(ctx, c, reviewer, func(ctx context.Context, e policy.Evidence) error {
 		if e != p.Evidence["expansion"] || e.SourceSHA256 != source {
 			return history.ErrPreview
 		}
@@ -136,7 +149,11 @@ func (a *API) adopt(ctx context.Context, id string) error {
 	}); err != nil {
 		return err
 	}
-	return a.finish(ctx, id, agent.Reviewed, "proposal", "")
+	if err := a.finish(ctx, id, agent.Reviewed, "proposal", ""); err != nil {
+		return err
+	}
+	_, err = a.db.Writer().ExecContext(ctx, `UPDATE extractions SET status=? WHERE status=? AND id<>?`, replaced, agent.Reviewed, id)
+	return err
 }
 
 func (a *API) extractions(w http.ResponseWriter, r *http.Request, _ Reviewer) {
@@ -180,9 +197,11 @@ func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		http.Error(w, "enter a release number and a date as YYYY-MM-DD", 400)
 		return
 	}
-	if reason := a.late(req.EffectiveFrom); reason != "" {
-		http.Error(w, reason, 400)
-		return
+	if req.EffectiveFrom != "" {
+		if reason := a.unusable(req.EffectiveFrom); reason != "" {
+			http.Error(w, reason, 400)
+			return
+		}
 	}
 	if a.mode != ModeLive {
 		http.Error(w, "replay uses one recorded amendment", 409)
@@ -233,11 +252,13 @@ func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	respond(w, 202, map[string]string{"id": id})
 }
 
-// late explains why a rule that starts after the synthetic cases' fixed date
-// can never pass a preview.
-func (a *API) late(effectiveFrom string) string {
-	if date, err := a.suiteDate(); err != nil || effectiveFrom > date {
-		return "the synthetic cases are dated " + date + ", so a rule that starts later cannot be previewed"
+// unusable explains why a rule with this start date can never pass a preview:
+// it must not predate the rule it amends or follow the cases' fixed date.
+func (a *API) unusable(effectiveFrom string) string {
+	last, e1 := a.suiteDate()
+	old, e2 := earlier()
+	if e1 != nil || e2 != nil || effectiveFrom < old.EffectiveFrom || effectiveFrom > last {
+		return "the effective date must be from " + old.EffectiveFrom + " to " + last + ", when the earlier rule and the synthetic cases apply"
 	}
 	return ""
 }
@@ -253,10 +274,11 @@ func (a *API) runExtraction(id, release, effectiveFrom string) {
 		r.Status, r.Reason = interrupted, "the service stopped before this finished"
 	}
 	if r.Status == agent.Reviewed {
-		if a.adopt(save, id) == nil {
+		err := a.adopt(save, id)
+		if err == nil {
 			return
 		}
-		r = agent.Result{Status: agent.NeedsReview, Stage: "proposal", Reason: notProposed}
+		r = agent.Result{Status: agent.NeedsReview, Stage: "proposal", Reason: proposalFailure(err)}
 	}
 	_ = a.finish(save, id, r.Status, r.Stage, r.Reason)
 }
@@ -278,7 +300,7 @@ func (a *API) readRelease(ctx, save context.Context, id, release, effectiveFrom 
 	if r.Status != agent.Reviewed {
 		return r
 	}
-	if reason := a.late(r.Candidate.EffectiveFrom); reason != "" {
+	if reason := a.unusable(r.Candidate.EffectiveFrom); reason != "" {
 		return fail("proposal", reason)
 	}
 	raw, err := json.Marshal(r.Candidate)

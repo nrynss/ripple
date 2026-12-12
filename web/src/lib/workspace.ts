@@ -1,6 +1,7 @@
 export type Workspace = {
   mode: 'replay' | 'live'
   amendment: boolean
+  approved?: boolean
   unavailable: { capability: string, reason: string }[]
 }
 

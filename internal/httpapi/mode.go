@@ -45,6 +45,7 @@ type Gap struct {
 type workspaceView struct {
 	Mode        string `json:"mode"`
 	Amendment   bool   `json:"amendment"`
+	Approved    bool   `json:"approved"`
 	Unavailable []Gap  `json:"unavailable"`
 }
 
@@ -177,11 +178,16 @@ func (a *API) setSandboxGap(reason string) {
 	}
 }
 
-func (a *API) workspace(w http.ResponseWriter, _ *http.Request, _ Reviewer) {
+func (a *API) workspace(w http.ResponseWriter, r *http.Request, _ Reviewer) {
+	approved, err := a.decided(r.Context(), "")
+	if err != nil {
+		http.Error(w, "workspace unavailable", 503)
+		return
+	}
 	a.gapsMu.Lock()
 	gaps := slices.Clone(a.gaps)
 	a.gapsMu.Unlock()
-	respond(w, 200, workspaceView{Mode: a.mode, Amendment: a.hasAmendment(), Unavailable: gaps})
+	respond(w, 200, workspaceView{Mode: a.mode, Amendment: a.hasAmendment(), Approved: approved, Unavailable: gaps})
 }
 
 // amendment pairs a candidate with the checks for its own evidence, so a
@@ -189,6 +195,7 @@ func (a *API) workspace(w http.ResponseWriter, _ *http.Request, _ Reviewer) {
 type amendment struct {
 	candidate history.Candidate
 	activator *history.Activator
+	datedBy   string
 }
 
 func (a *API) hasAmendment() bool { return a.amendment.Load() != nil }

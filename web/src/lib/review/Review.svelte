@@ -51,7 +51,8 @@
     <h2>AB PM-JAY · Senior coverage</h2>
     <span class="status">{resolved ? 'Approved' : 'Needs review'}</span>
   </div>
-  <p>Effective {c.new_policy.effective_from}{mode === 'replay' ? ' in this replay' : ''}.</p>
+  <p>Effective {c.new_policy.effective_from}{mode === 'replay' ? ' in this replay' : ''}.
+    {#if data.dated_by}{data.dated_by} supplied this date. Check it against the release.{/if}</p>
   <div class="pair">
     <article>
       <h3>Earlier rule</h3>

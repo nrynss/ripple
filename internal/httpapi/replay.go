@@ -70,7 +70,7 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	return a.openApproval(ctx, c, func(_ context.Context, e policy.Evidence) error {
+	return a.openApproval(ctx, c, "", func(_ context.Context, e policy.Evidence) error {
 		if e != reviewed.Evidence["expansion"] {
 			return history.ErrPreview
 		}
@@ -94,7 +94,13 @@ func (a *API) propose(ctx context.Context, source string, p policy.Policy) (hist
 	} else if err != nil {
 		return c, err
 	}
-	return a.history.Propose(ctx, "pmjay", c.BaseCommit, source, p, a.tests)
+	base := c.BaseCommit
+	c, err = a.history.Propose(ctx, "pmjay", base, source, p, a.tests)
+	if a.mode == ModeLive && errors.Is(err, history.ErrCandidateConflict) {
+		// The model read this release differently before. Keep both readings.
+		c, err = a.history.Revise(ctx, "pmjay", base, source, p, a.tests)
+	}
+	return c, err
 }
 
 // earlier is the synthetic rule in force before the amendment, in both modes.

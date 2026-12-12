@@ -36,8 +36,9 @@ func (a *API) suiteDate() (string, error) {
 
 // openApproval makes a proposed amendment reviewable. verify checks its public
 // evidence against the archive, and runs again on approval. The baseline is
-// the same synthetic assumption in both modes.
-func (a *API) openApproval(ctx context.Context, c history.Candidate, verify func(context.Context, policy.Evidence) error) error {
+// the same synthetic assumption in both modes. confirmedBy names the person who
+// supplied the effective date, if the release did not.
+func (a *API) openApproval(ctx context.Context, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) error {
 	raw, err := ripple.Replay.ReadFile("testdata/policy/evidence.json")
 	if err != nil {
 		return err
@@ -77,7 +78,7 @@ func (a *API) openApproval(ctx context.Context, c history.Candidate, verify func
 			return err
 		}
 	}
-	a.amendment.Store(&amendment{c, activator})
+	a.amendment.Store(&amendment{c, activator, confirmedBy})
 	return nil
 }
 
@@ -86,6 +87,8 @@ type reviewState struct {
 	Reviewer  string            `json:"reviewer"`
 	Latest    string            `json:"latest"`
 	Status    string            `json:"status"`
+	// DatedBy supplied the effective date, which the release may not state.
+	DatedBy string `json:"dated_by,omitempty"`
 }
 
 func (a *API) reviewState(ctx context.Context, u Reviewer) (reviewState, error) {
@@ -94,7 +97,7 @@ func (a *API) reviewState(ctx context.Context, u Reviewer) (reviewState, error) 
 		return reviewState{Reviewer: u.ID, Status: "none"}, nil
 	}
 	c := open.candidate
-	state := reviewState{Candidate: c, Reviewer: u.ID}
+	state := reviewState{Candidate: c, Reviewer: u.ID, DatedBy: open.datedBy}
 	// A preview of a draft that was since replaced says nothing about this one.
 	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND NOT EXISTS(SELECT 1 FROM runs WHERE runs.id=preview_owners.id AND candidate_commit<>?) ORDER BY rowid DESC LIMIT 1`, u.Tenant, u.ID, c.CandidateCommit).Scan(&state.Latest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -186,7 +186,7 @@ func TestLiveAmendment(t *testing.T) {
 	dir := t.TempDir()
 	o := &official{text: quote}
 	a, s := openExtracting(t, dir, o)
-	for _, bad := range []string{`{}`, `{"release_id":"../x"}`, `{"release_id":"1","url":"http://x"}`, `{"release_id":"1","effective_from":"tomorrow"}`, `{"release_id":"1","effective_from":"2024-10-30"}`} {
+	for _, bad := range []string{`{}`, `{"release_id":"../x"}`, `{"release_id":"1","url":"http://x"}`, `{"release_id":"1","effective_from":"tomorrow"}`, `{"release_id":"1","effective_from":"2024-10-30"}`, `{"release_id":"1","effective_from":"1024-10-29"}`} {
 		request(t, s, "alice", "POST", "/api/amendments", "bad", bad, 400)
 	}
 	first := request(t, s, "alice", "POST", "/api/amendments", "one", ask, 202)
@@ -221,7 +221,7 @@ func TestLiveAmendment(t *testing.T) {
 		}
 		return st
 	}
-	if state = review(s); state.Status != "pending" || state.Candidate.CandidateCommit != c.CandidateCommit {
+	if state = review(s); state.Status != "pending" || state.DatedBy != "alice" || state.Candidate.CandidateCommit != c.CandidateCommit {
 		t.Fatal(state.Status)
 	}
 
@@ -243,7 +243,7 @@ func TestLiveAmendment(t *testing.T) {
 	}
 	body, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
 	request(t, s, "alice", "POST", "/api/approve", "approve", string(body), 200)
-	if review(s).Status != "active" {
+	if v, _ := view(t, s); review(s).Status != "active" || !v.Approved {
 		t.Fatal("not active")
 	}
 	if got := request(t, s, "alice", "POST", "/api/amendments", "two", ask, 409); !strings.Contains(got, "approved") {
@@ -271,6 +271,7 @@ func TestLiveExtractionFailures(t *testing.T) {
 		"exception":     {conditional, ask, "", func(in map[string]any) string { return strings.Replace(faithful(in), "above.", "above", 1) }, false},
 		"unsupported":   {quote, ask, "", func(map[string]any) string { return "UNSUPPORTED" }, false},
 		"altered quote": {quote, ask, "", func(in map[string]any) string { return strings.ReplaceAll(faithful(in), "70", "60") }, false},
+		"ignored date":  {quote, ask, "incorrect confirmed date", func(in map[string]any) string { return strings.Replace(faithful(in), "2024-10-29", "2024-10-28", 1) }, false},
 		"other source":  {quote, ask, "", func(in map[string]any) string { in["source_sha256"] = strings.Repeat("0", 64); return faithful(in) }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -349,36 +350,71 @@ func TestProposalResumes(t *testing.T) {
 	}
 }
 
+// A wrong first reading must not stop a later one of the same release and date.
 func TestReplaceUnapprovedDraft(t *testing.T) {
 	dir := t.TempDir()
 	o := &official{text: quote}
+	o.model = func(in map[string]any) string { return strings.Replace(faithful(in), `"gte"`, `"gt"`, 1) }
 	a, s := openExtracting(t, dir, o)
-	request(t, s, "alice", "POST", "/api/amendments", "one", strings.Replace(ask, "10-29", "10-28", 1), 202)
-	settled(t, s)
-	wrong := a.current()
+	read := func(key string) string {
+		request(t, s, "alice", "POST", "/api/amendments", key, ask, 202)
+		if e := settled(t, s); e.Status != agent.Reviewed {
+			t.Fatalf("%+v", e)
+		}
+		return a.current().CandidateCommit
+	}
+	wrong := read("one")
 	var run Snapshot
 	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", "/api/runs", "run", "", 202)), &run); err != nil {
 		t.Fatal(err)
 	}
 	request(t, s, "alice", "GET", "/api/runs/"+run.RunID+"/events", "", "", 200)
-	request(t, s, "alice", "POST", "/api/amendments", "two", ask, 202)
-	settled(t, s)
+	o.model = nil
+	right := read("two")
 	c := a.current()
-	if c.CandidateCommit == wrong.CandidateCommit || !strings.Contains(string(c.NewPolicy), "2024-10-29") {
+	if right == wrong || !strings.Contains(string(c.NewPolicy), `"gte"`) {
 		t.Fatal("draft not replaced")
+	}
+	var list []Extraction
+	if err := json.Unmarshal([]byte(request(t, s, "alice", "GET", "/api/amendments", "", "", 200)), &list); err != nil || len(list) != 2 || list[1].Status != replaced {
+		t.Fatalf("%+v %v", list, err)
 	}
 	// The earlier preview belongs to the replaced draft.
 	if body := request(t, s, "alice", "GET", "/api/review", "", "", 200); strings.Contains(body, run.RunID) {
 		t.Fatal("review offers a preview of another draft")
 	}
-	for _, commit := range []string{wrong.CandidateCommit, c.CandidateCommit} {
+	for _, commit := range []string{wrong, right} {
 		body, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: commit})
 		request(t, s, "alice", "POST", "/api/approve", "approve", string(body), 409)
 	}
+	// Either reading can return, as the same commit.
+	o.model = func(in map[string]any) string { return strings.Replace(faithful(in), `"gte"`, `"gt"`, 1) }
+	if read("three") != wrong {
+		t.Fatal("first reading changed")
+	}
+	o.model = nil
+	if read("four") != right {
+		t.Fatal("second reading changed")
+	}
 	a.Close()
-	a, _ = openExtracting(t, dir, o)
-	if a.current().CandidateCommit != c.CandidateCommit {
+	a, s = openExtracting(t, dir, o)
+	if a.current().CandidateCommit != right {
 		t.Fatal("restart restored the replaced draft")
+	}
+	// A revised draft can be approved like any other.
+	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", "/api/runs", "run2", "", 202)), &run); err != nil {
+		t.Fatal(err)
+	}
+	request(t, s, "alice", "GET", "/api/runs/"+run.RunID+"/events", "", "", 200)
+	// An approval that lands while another draft is being read wins.
+	o.hold = make(chan struct{})
+	request(t, s, "alice", "POST", "/api/amendments", "five", ask, 202)
+	body, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: right})
+	request(t, s, "alice", "POST", "/api/approve", "approve-right", string(body), 200)
+	o.model = func(in map[string]any) string { return strings.Replace(faithful(in), `"gte"`, `"gt"`, 1) }
+	close(o.hold)
+	if e := settled(t, s); e.Status != agent.NeedsReview || !strings.Contains(e.Reason, "approved first") || a.current().CandidateCommit != right {
+		t.Fatalf("%+v", e)
 	}
 }
 
