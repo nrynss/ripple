@@ -37,6 +37,7 @@ type API struct {
 	reviewers        map[string]string
 	db               *sqlite.DB
 	history          *history.Store
+	activator        *history.Activator
 	monitor          *monitor.Monitor
 	candidate        history.Candidate
 	evaluator, cases []byte
@@ -76,6 +77,9 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if err := a.runner.Recover(ctx); err != nil {
 		return nil, err
 	}
+	if err := a.openApproval(ctx, c.Directory); err != nil {
+		return nil, err
+	}
 	store, err := sqlitestore.Open(ctx, sqlitestore.Config{DB: c.DB})
 	if err != nil {
 		return nil, err
@@ -111,6 +115,8 @@ func handle(m *http.ServeMux, pattern string, h endpoint) {
 
 func (a *API) routes() *http.ServeMux {
 	m := http.NewServeMux()
+	handle(m, "GET /api/review", a.review)
+	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
 	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) { respond(w, 200, a.candidate) })
