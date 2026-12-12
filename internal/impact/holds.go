@@ -44,7 +44,7 @@ func Apply(ctx context.Context, db *sqlite.DB, scheme string, w Workload) error 
 	if err != nil {
 		return err
 	}
-	if !passed(report) {
+	if !passed(report) || report.Scheme != scheme {
 		return ErrUnverified
 	}
 	raw, err := json.Marshal(report)

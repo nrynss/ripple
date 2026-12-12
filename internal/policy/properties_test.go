@@ -78,26 +78,27 @@ func TestComparisonAtomicity(t *testing.T) {
 	}
 }
 
-func TestSeniorExpansion(t *testing.T) {
+func TestPreservedCoverage(t *testing.T) {
 	old, new := readPolicy(t, "old-policy"), readPolicy(t, "new-policy")
 	const seed = 20241029
-	if witness, err := CheckSeniorExpansion(old, new, launch, seed); err != nil || witness != nil {
+	covered := map[string]any{"previously_eligible": true}
+	if witness, err := CheckPreserved(old, new, covered, launch, seed); err != nil || witness != nil {
 		t.Fatalf("unexpected witness %+v, %v", witness, err)
 	}
 	// A conjunction incorrectly requires even covered households to prove age.
 	new.Expression.Op = "all"
-	witness, err := CheckSeniorExpansion(old, new, launch, seed)
-	if err != nil || !reflect.DeepEqual(witness, &Counterexample{PreviouslyEligible: true, Old: Eligible, New: Unknown}) {
+	witness, err := CheckPreserved(old, new, covered, launch, seed)
+	if err != nil || !reflect.DeepEqual(witness, &Counterexample{Facts: covered, Old: Eligible, New: Unknown}) {
 		t.Fatalf("expected minimal witness, got %+v, %v", witness, err)
 	}
 	// Let missing birthdays pass but drop known younger beneficiaries. Only
 	// generated facts can expose this error after the minimal example passes.
 	new.Expression = Expr{Op: "any", Children: []Expr{new.Expression, {Op: "not", Children: []Expr{{Op: "present", Field: "date_of_birth", ClauseID: "expansion"}}}}}
-	first, err := CheckSeniorExpansion(old, new, launch, seed)
-	if err != nil || first == nil || first.New != Ineligible || first.DateOfBirth <= "1954-10-29" {
+	first, err := CheckPreserved(old, new, covered, launch, seed)
+	if err != nil || first == nil || first.New != Ineligible || first.Facts["date_of_birth"].(string) <= "1954-10-29" {
 		t.Fatalf("expected younger witness, got %+v, %v", first, err)
 	}
-	second, err := CheckSeniorExpansion(old, new, launch, seed)
+	second, err := CheckPreserved(old, new, covered, launch, seed)
 	if err != nil || !reflect.DeepEqual(first, second) {
 		t.Fatalf("unrepeatable witness %+v, %v", second, err)
 	}

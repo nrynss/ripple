@@ -35,7 +35,7 @@ func NewSandcovery(db *sqlite.DB, cfg sandcovery.Config) (*Runner, error) {
 }
 
 // Workload is assembled by the host. SHA256 pins the trusted evaluator and
-// four reviewed input files by name, independently of the staged bytes.
+// every reviewed input file by name, independently of the staged bytes.
 type Workload struct {
 	ID, BaseCommit, CandidateCommit string
 	Evaluator                       []byte
@@ -55,7 +55,7 @@ type Execution struct {
 
 func (w Workload) prepare() (sandbox.Request, evalrun.Report, error) {
 	req := sandbox.Request{Argv: []string{"./" + EvaluatorFile, "run"}, Outputs: []string{evalrun.ResultsFile}}
-	if strings.TrimSpace(w.ID) == "" || strings.TrimSpace(w.BaseCommit) == "" || strings.TrimSpace(w.CandidateCommit) == "" || len(w.Inputs) != 4 || len(w.SHA256) != 5 {
+	if strings.TrimSpace(w.ID) == "" || strings.TrimSpace(w.BaseCommit) == "" || strings.TrimSpace(w.CandidateCommit) == "" || len(w.Inputs) != len(evalrun.InputNames()) || len(w.SHA256) != len(w.Inputs)+1 {
 		return req, evalrun.Report{}, errors.New("impact: incomplete workload")
 	}
 	inputs := evalrun.Inputs{}

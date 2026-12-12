@@ -182,3 +182,40 @@ func TestRecoveryDoesNotRepeatExecution(t *testing.T) {
 		t.Fatalf("calls %d/%d/%d", p.creates, p.execs, p.destroys)
 	}
 }
+
+// Runs recorded before reports named their scheme cannot prove which rules
+// they were checked against, so a new preview is needed.
+func TestRunWithoutSchemeIsRefused(t *testing.T) {
+	ctx := t.Context()
+	db := operations(t)
+	r := Runner{DB: db, Provider: &ReplayProvider{}}
+	w := testWorkload(t, []byte("binary"))
+	x, err := r.Run(ctx, w, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.Verify(ctx, w, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Report.Scheme != "pmjay" || m.Report.InputSHA256[evalrun.SchemeFile] != w.SHA256[evalrun.SchemeFile] {
+		t.Fatal("run is not bound to its scheme")
+	}
+	// Rewrite the record consistently, as the earlier release would have saved it.
+	m.Report.Scheme, m.Report.SchemeVersion = "", ""
+	delete(m.Report.InputSHA256, evalrun.SchemeFile)
+	raw, err := json.Marshal(m.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.OutputSHA256 = digest(raw)
+	if _, err := db.Writer().Exec("UPDATE runs SET output_sha256=?", m.OutputSHA256); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer().Exec("UPDATE run_manifests SET report_json=?,binding_sha256=?", raw, m.binding()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadManifest(ctx, db, w.ID); !errors.Is(err, ErrUnverified) {
+		t.Fatal("accepted a run without a scheme:", err)
+	}
+}

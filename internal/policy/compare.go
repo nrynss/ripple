@@ -2,7 +2,9 @@ package policy
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 )
@@ -82,29 +84,37 @@ func Compare(old, new Policy, cases []Case, on string) (Comparison, error) {
 
 // Counterexample contains only generated facts, never a household record.
 type Counterexample struct {
-	PreviouslyEligible bool    `json:"previously_eligible"`
-	DateOfBirth        string  `json:"date_of_birth,omitempty"`
-	Old                Verdict `json:"old"`
-	New                Verdict `json:"new"`
+	Facts map[string]any `json:"facts"`
+	Old   Verdict        `json:"old"`
+	New   Verdict        `json:"new"`
 }
 
-// CheckSeniorExpansion exercises the PM-JAY invariant independently of the
-// submitted caseload. The smallest witness (prior coverage alone) goes first.
-// A transition from eligible to unknown also violates preservation.
-func CheckSeniorExpansion(old, new Policy, on string, seed uint64) (*Counterexample, error) {
+// CheckPreserved requires both policies to cover everyone with the given facts,
+// independently of the submitted caseload. The smallest witness, the given
+// facts alone, goes first. Later ones add generated dates and booleans. A
+// transition from eligible to unknown also violates preservation.
+func CheckPreserved(old, new Policy, given map[string]any, on string, seed uint64) (*Counterexample, error) {
 	if !validDate(on) {
 		return nil, invalid("$.evaluation_date", "invalid date")
 	}
 	date, _ := time.Parse(time.DateOnly, on)
 	rng := rand.New(rand.NewPCG(seed, 1))
 	for i := 0; i <= 256; i++ {
-		facts := map[string]any{"previously_eligible": true}
-		birth := ""
-		if i != 0 {
-			// Sample up to 120 years before evaluation without crossing year one.
-			days := rng.IntN(min(120*365, (date.Year()-1)*365+date.YearDay()))
-			birth = date.AddDate(0, 0, -days).Format(time.DateOnly)
-			facts["date_of_birth"] = birth
+		facts := maps.Clone(given)
+		for _, name := range slices.Sorted(maps.Keys(old.Fields)) {
+			if _, fixed := given[name]; fixed || i == 0 {
+				continue
+			}
+			switch old.Fields[name] {
+			case "date":
+				// Sample up to 120 years before evaluation without crossing year one.
+				days := rng.IntN(min(120*365, (date.Year()-1)*365+date.YearDay()))
+				facts[name] = date.AddDate(0, 0, -days).Format(time.DateOnly)
+			case "boolean":
+				if n := rng.IntN(3); n != 2 {
+					facts[name] = n == 1
+				}
+			}
 		}
 		before, err := Evaluate(old, facts, on)
 		if err != nil {
@@ -115,7 +125,7 @@ func CheckSeniorExpansion(old, new Policy, on string, seed uint64) (*Counterexam
 			return nil, err
 		}
 		if before.Verdict != Eligible || after.Verdict != Eligible {
-			return &Counterexample{true, birth, before.Verdict, after.Verdict}, nil
+			return &Counterexample{facts, before.Verdict, after.Verdict}, nil
 		}
 	}
 	return nil, nil

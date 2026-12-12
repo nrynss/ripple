@@ -33,11 +33,25 @@ var (
 	ErrStaleBase         = errors.New("history: approved base moved")
 )
 
-// Only the reviewed synthetic suite in internal/evalrun/testdata/tests.json
-// may enter version control. A synthetic flag alone cannot prove provenance.
-// New suites require a reviewed digest here. Cases and run reports never enter.
-func trustedTests(tests []byte) bool {
-	return fmt.Sprintf("%x", sha256.Sum256(tests)) == "54f4ca7329b24f222e2e7bea3891a164482e25ab6f83f771da0245c5c8d0ac35"
+// Trust names the reviewed synthetic suite of one scheme by digest. Only that
+// suite may enter version control with the scheme's policies, because a
+// synthetic flag alone cannot prove provenance. Call it before any proposal:
+// a scheme without a trusted suite is always refused. Cases and run reports
+// never enter.
+func (s *Store) Trust(scheme, suiteSHA256 string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.suites == nil {
+		s.suites = map[string]string{}
+	}
+	s.suites[scheme] = suiteSHA256
+}
+
+func (s *Store) trusted(scheme string, tests []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want, ok := s.suites[scheme]
+	return ok && fmt.Sprintf("%x", sha256.Sum256(tests)) == want
 }
 
 func canonical(scheme string, p policy.Policy) ([]byte, error) {
@@ -150,7 +164,7 @@ func (s *Store) propose(ctx context.Context, scheme, base, sourceSHA256 string, 
 	if err != nil {
 		return Candidate{}, err
 	}
-	if !cites(p, sourceSHA256) || !trustedTests(tests) {
+	if !cites(p, sourceSHA256) || !s.trusted(scheme, tests) {
 		return Candidate{}, errors.New("history: missing source or untrusted tests")
 	}
 	branch := "candidate/" + scheme + "/" + p.EffectiveFrom + "-" + sourceSHA256
@@ -191,7 +205,7 @@ func (s *Store) propose(ctx context.Context, scheme, base, sourceSHA256 string, 
 		} else if err != nil {
 			return err
 		}
-		c, err = readCandidate(ctx, tx, branch)
+		c, err = s.readCandidate(ctx, tx, branch)
 		if err != nil {
 			return err
 		}
@@ -210,7 +224,7 @@ func (s *Store) Candidate(ctx context.Context, branch string) (Candidate, error)
 	var c Candidate
 	err := s.onMain(ctx, func(tx *sql.Tx) error {
 		var err error
-		c, err = readCandidate(ctx, tx, branch)
+		c, err = s.readCandidate(ctx, tx, branch)
 		return err
 	})
 	if err != nil {
@@ -220,7 +234,7 @@ func (s *Store) Candidate(ctx context.Context, branch string) (Candidate, error)
 }
 
 // Read the actual parent and child snapshots, even after main advances.
-func readCandidate(ctx context.Context, tx *sql.Tx, branch string) (Candidate, error) {
+func (s *Store) readCandidate(ctx context.Context, tx *sql.Tx, branch string) (Candidate, error) {
 	parts := candidateBranch.FindStringSubmatch(branch)
 	if parts == nil {
 		return Candidate{}, errors.New("history: invalid candidate branch")
@@ -252,7 +266,7 @@ func readCandidate(ctx context.Context, tx *sql.Tx, branch string) (Candidate, e
 	if err != nil {
 		return Candidate{}, err
 	}
-	if next.EffectiveFrom != parts[2] || !cites(next, parts[3]) || !trustedTests(c.Tests) {
+	if next.EffectiveFrom != parts[2] || !cites(next, parts[3]) || !s.trusted(c.Scheme, c.Tests) {
 		return Candidate{}, errors.New("history: candidate metadata mismatch")
 	}
 	if err := checkoutMain(ctx, tx); err != nil {

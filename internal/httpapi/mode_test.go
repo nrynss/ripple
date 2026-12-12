@@ -40,7 +40,7 @@ func openMode(t *testing.T, dir, mode string, live Live) (*API, error) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	a, err := Open(t.Context(), Config{DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Mode: mode, Live: live,
+	a, err := Open(t.Context(), Config{Scheme: pmjay(t), DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Mode: mode, Live: live,
 		Reviewers: map[string]string{"alice": password}, Evaluator: []byte("offline-fixture")})
 	if err == nil {
 		t.Cleanup(a.Close)
@@ -278,7 +278,7 @@ func TestInvalidSetupLeavesDirectoryUnbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Open(t.Context(), Config{DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Mode: ModeReplay,
+	_, err = Open(t.Context(), Config{Scheme: pmjay(t), DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Mode: ModeReplay,
 		Reviewers: map[string]string{"alice": password}, MCPTokens: map[string]string{"alice": "weak"}, Evaluator: []byte("offline-fixture")})
 	db.Close()
 	h.Close()

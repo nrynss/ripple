@@ -172,6 +172,13 @@ create`, copy the snapshot back with `docker compose cp -a` into
 `ripple:/data/`, and verify ownership by UID/GID 10001. Start only this
 instance on its volume. Check the saved run, diff, source digest and holds.
 Do not point an older binary at a database migrated by a newer release.
+
+A run counts only for the evaluator and scheme manifest it used. After upgrading
+from a release without [scheme manifests](schemes.md), run a new preview before
+approving. A workspace whose amendment was already approved does not open with a
+different evaluator or manifest, and reports `no matching verified manifest`.
+Keep the earlier image for it, or start a new workspace.
+
 To roll back, stop the failed deployment, restore the matching pre-upgrade
 snapshot to a fresh volume, verify the previous digest and repeat the drill
 before switching traffic. Preserve the failed volume for investigation and

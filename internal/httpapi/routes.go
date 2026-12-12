@@ -25,6 +25,7 @@ import (
 	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/outreach"
+	"github.com/nrynss/ripple/internal/scheme"
 	"github.com/nrynss/ripple/web"
 )
 
@@ -40,33 +41,35 @@ type Config struct {
 	// Mode is ModeReplay or ModeLive and has no default.
 	Mode string
 	Live Live
+	// Scheme comes from a scheme.Registry and has no default.
+	Scheme scheme.Scheme
 }
 
 type API struct {
-	mode             string
-	gapsMu           sync.Mutex // approval can hold mu for a long time
-	gaps             []Gap
-	sandbox          sandbox.Provider
-	stopRecovery     context.CancelFunc
-	extractor        agent.Client
-	archive          documents.Archive
-	tests            []byte
-	extraction       context.Context
-	stopExtraction   context.CancelFunc
-	translator       outreach.Translator
-	assistant        http.Handler
-	tenant           string
-	reviewers        map[string]string
-	db               *sqlite.DB
-	history          *history.Store
-	monitor          *monitor.Monitor
-	amendment        atomic.Pointer[amendment]
-	evaluator, cases []byte
-	runner           *impact.Runner
-	records          *records
-	jobs             *job.Runner
-	mu               sync.Mutex
-	closed           bool
+	mode           string
+	gapsMu         sync.Mutex // approval can hold mu for a long time
+	gaps           []Gap
+	sandbox        sandbox.Provider
+	stopRecovery   context.CancelFunc
+	extractor      agent.Client
+	archive        documents.Archive
+	extraction     context.Context
+	stopExtraction context.CancelFunc
+	translator     outreach.Translator
+	assistant      http.Handler
+	tenant         string
+	reviewers      map[string]string
+	db             *sqlite.DB
+	history        *history.Store
+	monitor        *monitor.Monitor
+	amendment      atomic.Pointer[amendment]
+	evaluator      []byte
+	scheme         scheme.Scheme
+	runner         *impact.Runner
+	records        *records
+	jobs           *job.Runner
+	mu             sync.Mutex
+	closed         bool
 }
 
 var token = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
@@ -74,6 +77,9 @@ var token = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 func Open(ctx context.Context, c Config) (*API, error) {
 	if !token.MatchString(c.Tenant) || len(c.Reviewers) == 0 || len(c.Evaluator) == 0 || len(c.Evaluator) > evalrun.MaxBytes || c.DB == nil || c.History == nil {
 		return nil, errors.New("invalid workspace configuration")
+	}
+	if c.Scheme.ID == "" || c.Scheme.Adapter == nil {
+		return nil, errors.New("a scheme with a source adapter is required")
 	}
 	if c.Mode != ModeReplay && c.Mode != ModeLive {
 		return nil, errors.New("mode must be replay or live")
@@ -87,7 +93,8 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		}
 	}
 	// Check the whole configuration before binding the data directory.
-	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, runner: &impact.Runner{DB: c.DB}}
+	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, scheme: c.Scheme, runner: &impact.Runner{DB: c.DB}}
+	c.History.Trust(c.Scheme.ID, c.Scheme.SuiteSHA256)
 	if err := a.configureMCP(c.MCPTokens); err != nil {
 		return nil, err
 	}

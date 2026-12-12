@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/nrynss/keel/sandbox/sandcovery"
-	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/discovery"
 	"github.com/nrynss/ripple/internal/documents"
@@ -102,17 +101,11 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	if err != nil {
 		return err
 	}
-	if a.cases, err = ripple.Replay.ReadFile("testdata/cases/cases.json"); err != nil {
-		return err
-	}
-	if a.tests, err = ripple.Replay.ReadFile("internal/evalrun/testdata/tests.json"); err != nil {
-		return err
-	}
 	a.archive = documents.Archive(dir)
 	if strings.TrimSpace(c.OpenCodeAPIKey) == "" {
 		a.lacks("extraction", "OPENCODE_API_KEY is not configured")
 	} else {
-		a.extractor = agent.Client{LiveUseVerified: true, APIKey: c.OpenCodeAPIKey, Transport: c.Transport, Archive: documents.Archive(dir)}
+		a.extractor = agent.Client{Instructions: a.scheme.Instructions(), LiveUseVerified: true, APIKey: c.OpenCodeAPIKey, Transport: c.Transport, Archive: documents.Archive(dir)}
 	}
 	if strings.TrimSpace(c.Sandcovery.APIKey) == "" {
 		var pending int
@@ -130,7 +123,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 		a.sandbox = provider
 	}
 	// With no approved provider the resolver queues manual translation.
-	a.translator = outreach.Translator{Resolver: discovery.Resolver{Transport: c.Transport}}
+	a.translator = outreach.Translator{Templates: a.scheme.Templates, Resolver: discovery.Resolver{Transport: c.Transport}}
 	a.lacks("translation", "no translation provider is approved")
 	return nil
 }

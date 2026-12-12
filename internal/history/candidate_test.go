@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/policy"
 )
 
@@ -41,6 +42,7 @@ func TestCandidateLifecycle(t *testing.T) {
 	}
 	defer s.Close()
 	old, next, tests := historyFixture(t)
+	s.Trust("pmjay", documents.Digest(tests))
 	base, err := s.Seed(ctx, "pmjay", old)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +69,10 @@ func TestCandidateLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	if _, err := s.Propose(ctx, "pmjay", base, source, next, tests); err == nil {
+		t.Fatal("proposed without a trusted suite")
+	}
+	s.Trust("pmjay", documents.Digest(tests))
 	if again, err := s.Propose(ctx, "pmjay", base, source, next, tests); err != nil || !reflect.DeepEqual(again, c) {
 		t.Fatalf("repeated ingestion after reopen: %v", err)
 	}
@@ -125,6 +131,7 @@ func TestCandidateRejectsUntrustedInputs(t *testing.T) {
 	}
 	defer s.Close()
 	old, next, tests := historyFixture(t)
+	s.Trust("pmjay", documents.Digest(tests))
 	base, err := s.Seed(ctx, "pmjay", old)
 	if err != nil {
 		t.Fatal(err)

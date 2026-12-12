@@ -38,7 +38,7 @@ The [smoke suite](tests/e2e) runs the replay twice, checks the UI and assistant 
 3. The Svelte workspace follows progress through Chaaya. A reviewer approves a particular preview and candidate. Ripple preserves earlier decisions, places affected cases on hold and records each clearance separately in the operations database.
 4. A simulated translator sees only a generic template. Ripple fills the case identifier locally. A reviewer's [MCP client](docs/mcp.md) can inspect evidence and request a draft. Approval and hold clearance remain human actions.
 
-The [integration and release checklist](docs/submission.md) distinguishes live discovery from simulated model, sandbox and translation calls. See the [implementation plan](docs/implementation.md), [deployment guide](docs/operations.md) and [packaging checks](.github/workflows/verify.yml).
+The [integration and release checklist](docs/submission.md) distinguishes live discovery from simulated model, sandbox and translation calls. See the [implementation plan](docs/implementation.md), [deployment guide](docs/operations.md), [guide to adding a scheme](docs/schemes.md) and [packaging checks](.github/workflows/verify.yml).
 
 ## Development
 

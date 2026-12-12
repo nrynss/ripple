@@ -85,6 +85,6 @@ func Handler(mode string, t Tools) http.Handler {
 	read("list_stale_decisions", "List the reviewer's active cases with unresolved holds.", 0, t.Stale)
 	read("get_policy_history", "Inspect the baseline and candidate versions and activation status.", 0, t.History)
 	register(s, mode, "explain_case", "Read a single case trace and the supporting evidence.", 0, t.Explain)
-	register(s, mode, "draft_outreach", "Create or reopen a Malayalam draft for a cleared case. Cannot approve or send.", 10*time.Second, t.Draft)
+	register(s, mode, "draft_outreach", "Create or reopen a translated draft for a cleared case. Cannot approve or send.", 10*time.Second, t.Draft)
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }

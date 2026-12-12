@@ -11,6 +11,7 @@ import (
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/httpapi"
+	"github.com/nrynss/ripple/internal/scheme"
 	"github.com/nrynss/ripple/internal/store"
 )
 
@@ -41,6 +42,15 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	schemes, err := scheme.Builtin()
+	if err != nil {
+		return nil, nil, err
+	}
+	// One scheme per workspace, until reviewers can switch between them.
+	selected, err := schemes.Get(scheme.PMJAY)
+	if err != nil {
+		return nil, nil, err
+	}
 	h, err := history.Open(ctx, c.PolicyDB)
 	if err != nil {
 		return nil, nil, err
@@ -54,7 +64,7 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	if c.Mode == httpapi.ModeLive {
 		live = httpapi.Live{OpenCodeAPIKey: c.OpenCodeAPIKey, Sandcovery: c.Sandcovery}
 	}
-	api, err := httpapi.Open(ctx, httpapi.Config{Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
+	api, err := httpapi.Open(ctx, httpapi.Config{Scheme: selected, Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
 	if err != nil {
 		db.Close()
 		h.Close()

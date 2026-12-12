@@ -26,6 +26,8 @@ func testWorkload(t *testing.T, executable []byte) Workload {
 	for _, name := range evalrun.InputNames() {
 		dir := "../../testdata/rules"
 		switch name {
+		case evalrun.SchemeFile:
+			dir = "../../schemes/pmjay"
 		case evalrun.CasesFile:
 			dir = "../../testdata/cases"
 		case evalrun.TestsFile:
