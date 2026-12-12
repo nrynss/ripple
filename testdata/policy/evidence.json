@@ -1,0 +1,22 @@
+{
+  "scheme": "AB PM-JAY",
+  "evaluation_date": "2024-10-29",
+  "baseline": {
+    "clause_id": "baseline",
+    "kind": "synthetic_assumption",
+    "description": "previously_eligible is a simplified established result of earlier coverage checks."
+  },
+  "expansion": {
+    "clause_id": "expansion",
+    "kind": "official_excerpt",
+    "issuer": "Prime Minister's Office, Government of India",
+    "publisher": "Press Information Bureau, Delhi",
+    "url": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069177&lang=1&reg=3",
+    "published_at": "2024-10-29T15:09:00+05:30",
+    "launch_date": "2024-10-29",
+    "retrieved_on": "2026-12-12",
+    "section": "Background, paragraph 1, first sentence after the comma",
+    "excerpt_file": "pib-2069177.txt",
+    "excerpt_sha256": "c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826"
+  }
+}
