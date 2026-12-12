@@ -1,0 +1,21 @@
+{
+  "version": "pmjay-baseline",
+  "effective_from": "2024-10-29",
+  "fields": {
+    "previously_eligible": "boolean",
+    "date_of_birth": "date"
+  },
+  "evidence": {
+    "baseline": {
+      "passage": "previously_eligible is a simplified established result of earlier coverage checks.",
+      "source_sha256": "161303aed359a1c4c1d239a0ae89f5f1d9979ec565254b1bf9bf42f499802395",
+      "location": "testdata/policy/evidence.json#/baseline/description (synthetic assumption)"
+    }
+  },
+  "expression": {
+    "op": "eq",
+    "field": "previously_eligible",
+    "value": true,
+    "clause_id": "unknown"
+  }
+}
