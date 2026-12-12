@@ -14,7 +14,11 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	srv := app.NewServer(app.FromEnv(os.Getenv))
+	srv, closeServer, err := app.OpenServer(ctx, app.FromEnv(os.Getenv))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer closeServer()
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		log.Fatal(err)
