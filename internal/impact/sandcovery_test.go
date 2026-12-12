@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -134,17 +135,21 @@ func (c *cloud) page(r *http.Request) (*http.Response, error) {
 	if c.listBody != "" {
 		return reply(200, c.listBody), nil
 	}
-	size, start := len(c.records), 0
+	records := slices.Clone(c.records)
+	if r.URL.Query().Get("order") != "desc" {
+		slices.Reverse(records)
+	}
+	size, start := len(records), 0
 	if c.pageSize != 0 {
 		size = c.pageSize
 	}
 	fmt.Sscan(r.URL.Query().Get("cursor"), &start)
-	end := min(start+size, len(c.records))
+	end := min(start+size, len(records))
 	var next any
-	if end < len(c.records) {
+	if end < len(records) {
 		next = fmt.Sprint(end)
 	}
-	return reply(200, encode(map[string]any{"data": append([]SandboxRecord{}, c.records[start:end]...), "next_cursor": next})), nil
+	return reply(200, encode(map[string]any{"data": append([]SandboxRecord{}, records[start:end]...), "next_cursor": next})), nil
 }
 
 func cloudRunner(t *testing.T, c *cloud) *Runner {
@@ -246,6 +251,8 @@ func TestLostCreateNeedsProviderEvidence(t *testing.T) {
 		t.Fatal("asked the provider too early")
 	}
 	age(t, r, "run", sandboxTTL+settleGrace)
+	// The provider made it before the run ended.
+	c.records[0].CreatedAt = time.Now().Add(-sandboxTTL - 2*settleGrace)
 	for _, status := range []string{"creating", "running", "paused", "destroying", "a new status"} {
 		c.records[0].Status = status
 		blocked("while " + status)
@@ -291,6 +298,53 @@ func TestListStopsAtOlderSandboxes(t *testing.T) {
 	c.listBody = `{"data":[],"next_cursor":"again"}`
 	if _, err := p.Sandboxes(t.Context(), time.Time{}); err == nil {
 		t.Fatal("accepted an endless list")
+	}
+}
+
+// A store that refuses the ending must not make an ended run look active.
+func TestUnsavedEndingBlocks(t *testing.T) {
+	for _, tc := range []struct{ fault, saved string }{
+		{"create reply lost", "unknown"}, {"destroy", "pending"}, {"", "destroyed"},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			c := &cloud{fault: tc.fault}
+			r := cloudRunner(t, c)
+			w := testWorkload(t, []byte("trusted fake"))
+			const refuse = `CREATE TRIGGER refuse BEFORE UPDATE OF finished_at ON runs BEGIN SELECT RAISE(ABORT,'refused'); END`
+			if _, err := r.DB.Writer().Exec(refuse); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Run(t.Context(), w, nil); err == nil {
+				t.Fatal("unsaved ending went unreported")
+			}
+			c.fault = ""
+			// Another Runner over the same store must see it too.
+			other := &Runner{DB: r.DB, Provider: r.Provider}
+			w.ID = "next"
+			if _, err := other.Run(t.Context(), w, nil); !errors.Is(err, ErrUnresolved) || c.creates != 1 {
+				t.Fatal("started beside an unsaved run", c.creates, err)
+			}
+			if open, err := other.Unresolved(t.Context()); err != nil || !open {
+				t.Fatal(open, err)
+			}
+			if err := other.Reconcile(t.Context()); err == nil {
+				t.Fatal("resolved without a saved ending")
+			}
+			if _, err := r.DB.Writer().Exec("DROP TRIGGER refuse"); err != nil {
+				t.Fatal(err)
+			}
+			err := other.Reconcile(t.Context())
+			if _, state := cleanup(t, r, "run"); (tc.saved == "unknown") != (err != nil) || (err != nil && state != "unknown") || (err == nil && state != "destroyed") {
+				t.Fatal(state, err)
+			}
+			if len(r.unsaved()) != 0 {
+				t.Fatal("kept a saved ending")
+			}
+			_, err = other.Run(t.Context(), w, nil)
+			if errors.Is(err, ErrUnresolved) != (tc.saved == "unknown") {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

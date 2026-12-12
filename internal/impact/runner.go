@@ -145,12 +145,7 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	case raw.ExitCode == 0:
 		err = errors.Join(err, errors.New("impact: missing results"))
 	}
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	// Create may return a known ID alongside an error without invoking OnID.
-	saveErr := r.update(finish, `UPDATE runs SET sandbox_id=NULLIF(?,''), status=?, cleanup_status=?,
- output_sha256=NULLIF(?,''), finished_at=? WHERE id=? AND status IN ('allocating','running')`,
-		raw.ID, result.Status, cleanup, digest, time.Now().UTC().Format(time.RFC3339Nano), w.ID)
+	saveErr := r.finish(context.WithoutCancel(ctx), w.ID, ending{raw.ID, result.Status, cleanup, digest, stamp(time.Now())})
 	if saveErr == nil && result.Status == "collected" {
 		progress("collected")
 	}
@@ -167,7 +162,7 @@ func (r *Runner) update(ctx context.Context, query string, args ...any) error {
 		return err
 	}
 	if n != 1 {
-		return errors.New("impact: run no longer active")
+		return errInactive
 	}
 	return nil
 }

@@ -180,7 +180,7 @@ func TestLiveUnconfirmedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`INSERT INTO runs VALUES('r','b','c','e','d','2024-10-29','running','sbx_1','pending','','2024-10-29T00:00:00Z',NULL)`,
+		`INSERT INTO runs VALUES('r','b','c','e','d','2024-10-29','running','sbx_1','pending','',strftime('%Y-%m-%dT%H:%M:%SZ','now'),NULL)`,
 		`INSERT INTO run_manifests(run_id,mode,binding_sha256) VALUES('r','live','x')`,
 	} {
 		if _, err := a.db.Writer().Exec(q); err != nil {

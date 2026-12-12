@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nrynss/keel/sandbox"
 	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/history"
+	"github.com/nrynss/ripple/internal/impact"
 )
 
 // lostCreate accepts every create and loses the reply.
@@ -31,6 +34,21 @@ func (l *lostCreate) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	body := `{"data":[{"id":"sbx_lost","status":"` + l.status.Load().(string) + `","created_at":"` + time.Now().UTC().Format(time.RFC3339) + `"}],"next_cursor":null}`
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+// amend gives a live workspace the archived amendment to preview.
+func amend(t *testing.T, a *API) {
+	t.Helper()
+	read := func(name string) []byte {
+		data, err := ripple.Replay.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	a.cases = read("testdata/cases/cases.json")
+	a.candidate = history.Candidate{BaseCommit: "base", CandidateCommit: "candidate", OldPolicy: read("testdata/rules/old-policy.json"),
+		NewPolicy: read("testdata/rules/new-policy.json"), Tests: read("internal/evalrun/testdata/tests.json")}
 }
 
 func waitGap(t *testing.T, a *API, want string) {
@@ -58,21 +76,21 @@ func TestLostSandboxBlocksUntilAccountedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGap(t, a, "offered")
-	read := func(name string) []byte {
-		data, err := ripple.Replay.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	a.cases = read("testdata/cases/cases.json")
-	a.candidate = history.Candidate{BaseCommit: "base", CandidateCommit: "candidate", OldPolicy: read("testdata/rules/old-policy.json"),
-		NewPolicy: read("testdata/rules/new-policy.json"), Tests: read("internal/evalrun/testdata/tests.json")}
+	amend(t, a)
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 
+	// The store refuses the ending at first, which must not hide the loss.
+	if _, err := a.db.Writer().Exec(`CREATE TRIGGER refuse BEFORE UPDATE OF finished_at ON runs BEGIN SELECT RAISE(ABORT,'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
 	request(t, s, "alice", "POST", "/api/runs", "first", "", 202)
 	waitGap(t, a, "could not be confirmed")
+	time.Sleep(10 * recoveryRetry)
+	waitGap(t, a, "could not be confirmed")
+	if _, err := a.db.Writer().Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
 	if body := request(t, s, "alice", "POST", "/api/runs", "second", "", 503); !strings.Contains(body, "sandbox is not available") {
 		t.Fatal(body)
 	}
@@ -96,5 +114,96 @@ func TestLostSandboxBlocksUntilAccountedFor(t *testing.T) {
 	waitGap(t, a, "offered")
 	if net.creates.Load() != 1 {
 		t.Fatal("created", net.creates.Load())
+	}
+}
+
+// secondLost runs the first sandbox and loses the reply to the second create.
+type secondLost struct {
+	replay            impact.ReplayProvider
+	creates, destroys atomic.Int32
+	running, release  chan struct{}
+	id                atomic.Value
+}
+
+func (f *secondLost) RoundTrip(r *http.Request) (*http.Response, error) {
+	answer := func(body string) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	const exit = "data: {\"type\":\"exit\",\"exit_code\":0}\n\n"
+	ctx, path := r.Context(), r.URL.Query().Get("path")
+	id, _ := f.id.Load().(string)
+	switch {
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/sandboxes"):
+		if f.creates.Add(1) > 1 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		id, err := f.replay.Create(ctx, sandbox.CreateSpec{TTL: time.Minute})
+		f.id.Store(id)
+		if err != nil {
+			return nil, err
+		}
+		return answer(`{"id":"` + id + `","status":"running"}`)
+	case r.Method == "PUT":
+		if err := f.replay.Put(ctx, id, path, r.Body, path == impact.EvaluatorFile); err != nil {
+			return nil, err
+		}
+		return answer("{}")
+	case strings.HasSuffix(r.URL.Path, "/exec/stream"):
+		if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), "chmod") {
+			return answer(exit)
+		}
+		close(f.running)
+		<-f.release
+		if _, err := f.replay.Exec(ctx, id, sandbox.ExecRequest{Argv: []string{"./ripple-eval", "run"}}, io.Discard, io.Discard); err != nil {
+			return nil, err
+		}
+		return answer(exit)
+	case r.Method == "DELETE":
+		f.destroys.Add(1)
+		return answer("{}")
+	case path != "":
+		body, err := f.replay.Get(ctx, id, path)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: body}, nil
+	}
+	return answer(`{"id":"` + id + `","status":"running"}`)
+}
+
+// Withdrawing the sandbox after one run must not disturb another in progress.
+func TestLostSandboxLeavesOtherRunsAlone(t *testing.T) {
+	old := recoveryRetry
+	recoveryRetry = 20 * time.Millisecond
+	t.Cleanup(func() { recoveryRetry = old })
+	net := &secondLost{running: make(chan struct{}), release: make(chan struct{})}
+	a, err := openMode(t, t.TempDir(), ModeLive, Live{Sandcovery: sandcovery.Config{APIKey: providerCanary, HTTPClient: &http.Client{Transport: net}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitGap(t, a, "offered")
+	amend(t, a)
+	s := httptest.NewServer(a.Handler())
+	defer s.Close()
+	var first struct {
+		ID string `json:"run_id"`
+	}
+	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", "/api/runs", "first", "", 202)), &first); err != nil {
+		t.Fatal(err)
+	}
+	<-net.running
+	request(t, s, "alice", "POST", "/api/runs", "second", "", 202)
+	waitGap(t, a, "could not be confirmed")
+	time.Sleep(10 * recoveryRetry)
+	if net.destroys.Load() != 0 {
+		t.Error("destroyed a sandbox in use")
+	}
+	close(net.release)
+	a.Close()
+	if body := request(t, s, "alice", "GET", "/api/runs/"+first.ID+"/snapshot", "", "", 200); !strings.Contains(body, `"status":"done"`) {
+		t.Fatal(body)
+	}
+	if net.creates.Load() != 2 || net.destroys.Load() != 1 {
+		t.Fatal(net.creates.Load(), net.destroys.Load())
 	}
 }

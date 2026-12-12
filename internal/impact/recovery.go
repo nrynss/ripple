@@ -29,6 +29,9 @@ type settler interface {
 
 // Unresolved reports whether an ended run may have left a sandbox behind.
 func (r *Runner) Unresolved(ctx context.Context) (bool, error) {
+	if len(r.unsaved()) != 0 {
+		return true, nil
+	}
 	var found bool
 	err := r.DB.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1"+unresolved+")", r.mode(), stamp(time.Now().Add(-runLimit))).Scan(&found)
 	return found, err
@@ -56,6 +59,11 @@ func (r *Runner) reconcile(ctx context.Context, before string) error {
 	}
 	if _, err := r.DB.Writer().ExecContext(ctx, manifestsTable); err != nil {
 		return err
+	}
+	for id, end := range r.unsaved() {
+		if err := r.finish(ctx, id, end); err != nil && !errors.Is(err, errInactive) {
+			return err
+		}
 	}
 	// Only inspect IDs belonging to this provider mode. In particular the
 	// in-memory replay provider cannot confirm deletion of a live sandbox.

@@ -56,7 +56,11 @@ no restart is needed. It never repeats the create or the execution.
 Four minutes is the three-minute lifetime plus one for teardown and clock
 differences. Sandcovery [enforces the lifetime](sandbox-evidence.md#lost-create-reply)
 even when the client never learned the ID. A create that Sandcovery refused
-outright, for example for lack of credit, waits the same four minutes.
+outright, for example for lack of credit, waits the same four minutes. If the
+operations database cannot save how a run ended, new runs wait until it can.
+
+Before changing the Sandcovery key, wait until no run is active and the sandbox is
+available. Another key cannot see an earlier sandbox, so it would look removed.
 
 Ripple does not destroy a listed sandbox that it cannot identify, because another
 program may own it. Give each workspace its own Sandcovery key, or such a sandbox
