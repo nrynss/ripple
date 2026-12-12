@@ -48,7 +48,7 @@ func TestCaseOwnershipAndClearance(t *testing.T) {
 	}
 	reason := `{"reason":"Checked the boundary date"}`
 	clear("alice", reason, 409)
-	c := a.candidate
+	c := a.current()
 	approval, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
 	request(t, s, "alice", "POST", "/api/approve", "approve", string(approval), 200)
 	check(true)

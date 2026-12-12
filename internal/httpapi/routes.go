@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nrynss/keel/job"
 	"github.com/nrynss/keel/job/sqlitestore"
@@ -17,6 +18,7 @@ import (
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/keel/stream"
 	"github.com/nrynss/ripple/internal/agent"
+	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
@@ -48,15 +50,18 @@ type API struct {
 	stopRecovery     context.CancelFunc
 	recheck          chan struct{}
 	extractor        agent.Client
+	archive          documents.Archive
+	tests            []byte
+	extraction       context.Context
+	stopExtraction   context.CancelFunc
 	translator       outreach.Translator
 	assistant        http.Handler
 	tenant           string
 	reviewers        map[string]string
 	db               *sqlite.DB
 	history          *history.Store
-	activator        *history.Activator
 	monitor          *monitor.Monitor
-	candidate        history.Candidate
+	amendment        atomic.Pointer[amendment]
 	evaluator, cases []byte
 	runner           *impact.Runner
 	records          *records
@@ -120,6 +125,11 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.Mode == ModeLive {
+		if err := a.openExtraction(ctx); err != nil {
+			return nil, err
+		}
+	}
 	a.recoverSandbox(ctx)
 	return a, nil
 }
@@ -129,6 +139,9 @@ func (a *API) Close() {
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
+	if a.stopExtraction != nil {
+		a.stopExtraction()
+	}
 	if a.stopRecovery != nil {
 		a.stopRecovery()
 	}
@@ -160,12 +173,14 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
+	handle(m, "GET /api/amendments", a.extractions)
+	handle(m, "POST /api/amendments", a.extract)
 	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) {
 		if !a.hasAmendment() {
 			http.Error(w, noAmendment.Error(), 404)
 			return
 		}
-		respond(w, 200, a.candidate)
+		respond(w, 200, a.current())
 	})
 	handle(m, "POST /api/runs", func(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		id, err := a.start(r.Context(), u, r.Header.Get("Idempotency-Key"))

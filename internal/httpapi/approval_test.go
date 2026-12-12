@@ -38,7 +38,7 @@ func TestApprovalBoundToLatestOwnedRun(t *testing.T) {
 	req.CandidateCommit = c.CandidateCommit
 	approve("alice", 200)
 	approve("alice", 409)
-	if got, err := a.activator.Active(t.Context(), c.Scheme); err != nil || got != c.CandidateCommit {
+	if got, err := a.amendment.Load().activator.Active(t.Context(), c.Scheme); err != nil || got != c.CandidateCommit {
 		t.Fatal("missing activation", err)
 	}
 	closeFirst()
