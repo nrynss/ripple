@@ -127,7 +127,7 @@ func (a *API) adopt(ctx context.Context, id string) error {
 	if err != nil {
 		// Approval moves the base, so nothing new can be proposed after it.
 		if decided, _ := a.decided(ctx, ""); decided {
-			return errDecided
+			return errors.Join(errDecided, err)
 		}
 		return err
 	}

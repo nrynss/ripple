@@ -227,6 +227,20 @@ func TestConditional(t *testing.T) {
 	}
 }
 
+func TestExclusion(t *testing.T) {
+	for text, want := range map[string]bool{
+		"informed that the scheme was not implemented in Delhi and West Bengal": true,
+		"It is not being implemented there":                                     true,
+		"It has not yet been rolled out there":                                  true,
+		"All states, with the exception of two":                                 true,
+		"Cover for all senior citizens aged 70 years":                           false,
+	} {
+		if exclusion.MatchString(text) != want {
+			t.Errorf("want %v: %s", want, text)
+		}
+	}
+}
+
 func TestStatedDate(t *testing.T) {
 	if states("From 29 October 2024", "2024-10-09") || states("ref 12024-10-29", "2024-10-29") {
 		t.Fatal("matched part of another date")

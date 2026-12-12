@@ -92,7 +92,7 @@ var (
 	condition = regexp.MustCompile(`(?i)\b(except\w*|exempt\w*|unless|exclud\w*|other than|provided (that|they|he|she|the)|subject to|if|whose|but not|not (yet )?(implemented|available|applicable|eligible|covered))\b`)
 	// An exclusion can be pages away from the rule. The real model has drafted
 	// and verified a rule while missing one, so refuse these anywhere.
-	exclusion = regexp.MustCompile(`(?i)\b(not (yet )?(been )?(implemented|available|applicable|eligible|covered)|ineligible|exclud\w*|exempt\w*)\b`)
+	exclusion = regexp.MustCompile(`(?i)\b(not (yet )?(been |being )?(implemented|rolled out|available|applicable|eligible|covered)|ineligible|with the exception of|exclud\w*|exempt\w*)\b`)
 	boundary  = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?[A-Z]`)
 	shortened = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
 )
