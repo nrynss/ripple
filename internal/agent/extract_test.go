@@ -235,3 +235,11 @@ func TestStatedDate(t *testing.T) {
 		t.Fatal("missed a stated date")
 	}
 }
+
+func TestLongReleaseIsQuick(t *testing.T) {
+	start := time.Now()
+	conditional(strings.Repeat("Go. A ", 22000)+"aged 70", "aged 70")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatal("condition check took", took)
+	}
+}

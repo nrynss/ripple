@@ -130,6 +130,10 @@ test('a refusal shows its reason and an approved workspace offers no new draft',
   await page.getByLabel('Release number').fill('1')
   await page.getByRole('button', { name:'Read release' }).click()
   await expect(page.getByRole('alert')).toHaveText('Not started: another release is being read.')
+  await page.route('**/api/amendments', r => r.request().method() === 'GET'
+    ? r.fulfill({ json: [draft('reviewed')] }) : r.fulfill({ status:502, body:'Bad Gateway' }))
+  await page.getByRole('button', { name:'Read release' }).click()
+  await expect(page.getByRole('alert')).toContainText('could not be confirmed')
   approved = true
   await page.reload()
   await expect(page.getByText('Amendment approved')).toBeVisible()

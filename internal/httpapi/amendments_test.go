@@ -266,13 +266,14 @@ func TestLiveExtractionFailures(t *testing.T) {
 		model              func(map[string]any) string
 		down               bool
 	}{
-		"source down":   {quote, ask, "could not be read", nil, true},
-		"missing date":  {quote, `{"release_id":"2069177"}`, "", nil, false},
-		"exception":     {conditional, ask, "", func(in map[string]any) string { return strings.Replace(faithful(in), "above.", "above", 1) }, false},
-		"unsupported":   {quote, ask, "", func(map[string]any) string { return "UNSUPPORTED" }, false},
-		"altered quote": {quote, ask, "", func(in map[string]any) string { return strings.ReplaceAll(faithful(in), "70", "60") }, false},
-		"ignored date":  {quote, ask, "incorrect confirmed date", func(in map[string]any) string { return strings.Replace(faithful(in), "2024-10-29", "2024-10-28", 1) }, false},
-		"other source":  {quote, ask, "", func(in map[string]any) string { in["source_sha256"] = strings.Repeat("0", 64); return faithful(in) }, false},
+		"source down":       {quote, ask, "could not be read", nil, true},
+		"missing date":      {quote, `{"release_id":"2069177"}`, "", nil, false},
+		"exception":         {conditional, ask, "", func(in map[string]any) string { return strings.Replace(faithful(in), "above.", "above", 1) }, false},
+		"distant exclusion": {quote + " It helps. Trains run. The scheme was not implemented in two states.", ask, "mentions an exclusion", nil, false},
+		"unsupported":       {quote, ask, "", func(map[string]any) string { return "UNSUPPORTED" }, false},
+		"altered quote":     {quote, ask, "", func(in map[string]any) string { return strings.ReplaceAll(faithful(in), "70", "60") }, false},
+		"ignored date":      {quote, ask, "incorrect confirmed date", func(in map[string]any) string { return strings.Replace(faithful(in), "2024-10-29", "2024-10-28", 1) }, false},
+		"other source":      {quote, ask, "", func(in map[string]any) string { in["source_sha256"] = strings.Repeat("0", 64); return faithful(in) }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := &official{text: c.text, model: c.model}
@@ -411,7 +412,7 @@ func TestReplaceUnapprovedDraft(t *testing.T) {
 	request(t, s, "alice", "POST", "/api/amendments", "five", ask, 202)
 	body, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: right})
 	request(t, s, "alice", "POST", "/api/approve", "approve-right", string(body), 200)
-	o.model = func(in map[string]any) string { return strings.Replace(faithful(in), `"gte"`, `"gt"`, 1) }
+	o.model = func(in map[string]any) string { return strings.Replace(faithful(in), `"gte"`, `"lte"`, 1) }
 	close(o.hold)
 	if e := settled(t, s); e.Status != agent.NeedsReview || !strings.Contains(e.Reason, "approved first") || a.current().CandidateCommit != right {
 		t.Fatalf("%+v", e)

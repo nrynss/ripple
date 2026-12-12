@@ -34,14 +34,16 @@ model receives that public text and the date, and nothing about your cases. See 
   no draft. Nothing falls back to the replay.
 - A rule can hold earlier coverage and age limits only. Ripple refuses a quoted
   sentence when it, or the next one, contains a common condition such as
-  "except", "unless" or "if". It cannot recognize every exclusion, so read the
-  whole release before you approve.
+  "except", "unless" or "if". It also refuses a release that mentions an
+  exclusion anywhere, such as "not implemented in". It cannot recognize every
+  exclusion, so read the whole release before you approve.
 - The earlier rule and the synthetic cases are dated 29 October 2024, so no other
   start date is accepted. The cases expect an age limit of 70, so another limit
   fails its preview.
-- Rule review names the person who supplied the date, if the release did not.
-- Until someone approves an amendment, a new draft replaces it. You can read the same release again.
-  Approval closes the workspace to further drafts.
+- Rule review names anyone who supplied the date. Check it against the
+  release.
+- Until someone approves an amendment, a new draft replaces it. You can read the
+  same release again. Approval closes the workspace to further drafts.
 - If the service stops while the model is answering, the request is marked
   interrupted. It is never repeated automatically. A draft that had already
   passed review is restored without another model call.

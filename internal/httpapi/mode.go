@@ -179,8 +179,8 @@ func (a *API) setSandboxGap(reason string) {
 }
 
 func (a *API) workspace(w http.ResponseWriter, r *http.Request, _ Reviewer) {
-	approved, err := a.decided(r.Context(), "")
-	if err != nil {
+	var approved bool
+	if err := a.db.Reader().QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM approvals WHERE status IN ('active','scheduled'))`).Scan(&approved); err != nil {
 		http.Error(w, "workspace unavailable", 503)
 		return
 	}

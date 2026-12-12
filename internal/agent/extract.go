@@ -90,6 +90,9 @@ func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (
 // separate model review and the person approving must still look for others.
 var (
 	condition = regexp.MustCompile(`(?i)\b(except\w*|exempt\w*|unless|exclud\w*|other than|provided (that|they|he|she|the)|subject to|if|whose|but not|not (yet )?(implemented|available|applicable|eligible|covered))\b`)
+	// An exclusion can be pages away from the rule. The real model has drafted
+	// and verified a rule while missing one, so refuse these anywhere.
+	exclusion = regexp.MustCompile(`(?i)\b(not (yet )?(been )?(implemented|available|applicable|eligible|covered)|ineligible|exclud\w*|exempt\w*)\b`)
 	boundary  = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?[A-Z]`)
 	shortened = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
 )
@@ -100,7 +103,7 @@ func conditional(text, passage string) bool {
 	}
 	starts := []int{0}
 	for _, b := range boundary.FindAllStringIndex(text, -1) {
-		if !shortened.MatchString(text[:b[0]]) {
+		if !shortened.MatchString(text[max(0, b[0]-8):b[0]]) {
 			starts = append(starts, b[0]+1)
 		}
 	}
@@ -173,6 +176,9 @@ func (in publicInput) check(p policy.Policy) string {
 	}
 	if conditional(in.Text, expansion.Passage) {
 		return "the cited sentence has a condition the rule cannot represent"
+	}
+	if exclusion.MatchString(in.Text) {
+		return "the release mentions an exclusion that a rule cannot hold"
 	}
 	if p.EffectiveUntil != "" {
 		return "unsupported expiry"

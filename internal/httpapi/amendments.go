@@ -125,6 +125,10 @@ func (a *API) adopt(ctx context.Context, id string) error {
 	}
 	c, err := a.propose(ctx, source, p)
 	if err != nil {
+		// Approval moves the base, so nothing new can be proposed after it.
+		if decided, _ := a.decided(ctx, ""); decided {
+			return errDecided
+		}
 		return err
 	}
 	if other, err := a.decided(ctx, c.CandidateCommit); err != nil || other {

@@ -26,7 +26,7 @@ A first pilot could pair an NGO benefits desk with a programme specialist. Start
 | Integration | Evidence and limits |
 |---|---|
 | PM-JAY | [Official source and excerpt checksum](sources.md). The demo uses a synthetic listing and the archived passage. The date and earlier coverage result are simplified assumptions. |
-| SubQ Savant via OpenCode Go | [Client](../internal/agent/client.go) targets `subq-savant-1.4-free`. Local transports exercise extraction and review. No live model call was made. The [readiness report](readiness.md) records permitted use and data terms. |
+| SubQ Savant via OpenCode Go | [Client](../internal/agent/client.go) targets `subq-savant-1.4-free`. The [live results](extraction.md) record real extraction and review calls, including a refusal of the full release. The demo uses simulated replies. The [readiness report](readiness.md) records permitted use and data terms. |
 | Keel and Sandcovery | [Runner tests](../internal/impact/runner_test.go) exercise staging, cancellation and cleanup through a fake provider. The UI uses the linked Go evaluator in process. The separate Linux executable ran in a network-disabled container. No live Sandcovery allocation was made. |
 | Wellknown | [Anonymous live search](../testdata/discovery/README.md) returned five candidates each for translation and retrieval. No endpoint was approved or invoked. [Outreach replay](../internal/outreach/replay.go) simulates discovery and Malayalam translation. It fills case values locally. |
 | MCP | The [Python SDK check](mcp.md#verify-interoperability) listed all nine tools and matched the UI's run ID and counts over loopback. No external registration took place. |

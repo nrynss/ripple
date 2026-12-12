@@ -63,7 +63,9 @@ export async function post(path: string, body?: unknown) {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
   })
-  if (!res.ok) throw new Refused((await res.text()).trim().slice(0, 300))
+  if (res.status >= 400 && res.status < 500) throw new Refused((await res.text()).trim().slice(0, 300))
+  // A proxy can fail after the service accepted the request.
+  if (!res.ok) throw new Error('Unconfirmed')
   return res.json()
 }
 
