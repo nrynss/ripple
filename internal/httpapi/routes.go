@@ -116,6 +116,9 @@ func handle(m *http.ServeMux, pattern string, h endpoint) {
 func (a *API) routes() *http.ServeMux {
 	m := http.NewServeMux()
 	handle(m, "GET /api/review", a.review)
+	handle(m, "GET /api/impact", a.impactSummary)
+	handle(m, "GET /api/runs/{id}/cases/{case}", a.caseDetail)
+	handle(m, "POST /api/runs/{id}/cases/{case}/clear", a.clearHold)
 	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
