@@ -1,11 +1,11 @@
 # Sandcovery evidence, 12 December 2026
 
-Recorded for [T8.5](https://github.com/nrynss/ripple/issues/52). Two sandboxes
-were created, using synthetic cases and public policy text only. Both ended, and a
-separate listing afterwards showed none running. Sandbox IDs are shortened.
+Recorded for [T8.5](https://github.com/nrynss/ripple/issues/52). Three sandboxes
+were created, using synthetic cases and public policy text only. All ended, and a
+separate listing at 19:44:29 showed none running. Sandbox IDs are shortened.
 No snapshot was taken or restored. Times are UTC.
 
-## One evaluation
+## Evaluation
 
 The [runner](../internal/impact/runner.go) staged the Linux evaluator and four
 pinned files, ran `./ripple-eval run` once and collected `results.json`. The same
@@ -17,22 +17,30 @@ executable had already run on the same bytes on the development machine.
 | Verdicts | All 200 match the offline run |
 | Comparison | 50 newly eligible, 149 unchanged, one unclear, none losing eligibility |
 | Result SHA-256, live and offline | `51ba7445c6bf2c10cfc0fab56a4c0b5afdebf63380db02ac28b62ba00d6c7a27` |
-| Elapsed | 67.3 s in total, including 39.5 s to create and 3.1 s to destroy |
-| Usage | 2 vCPU and 4 GB on Amazon EC2 for 61 s. Estimated list price $0.0006. |
-| Provider record, `sbx_…7b1614` | Created 19:16:09, destroyed 19:17:15, `end_reason` is `destroyed` |
+| Elapsed | 66.1 s in total, including 36.2 s to create and 2.4 s to destroy |
+| Usage | 2 vCPU and 4 GB on Amazon EC2 for 62 s. Estimated list price $0.0007. |
+| Provider record, `sbx_…7e82b6` | Created 19:43:22, destroyed 19:44:27, `end_reason` is `destroyed` |
 | Local record | Run `verified`, cleanup `destroyed` |
 
 | Staged file | SHA-256 |
 |---|---|
-| `ripple-eval` | `d8e96759fd8415f8ac6225b26830162a0b027c85ce9dc7d1b3fdb03f78c2360f` |
+| `ripple-eval` | `59c68704fd94114a1a1ea1c288803be0bd411cd110910735ead37e8ba3f306fb` |
 | `old-policy.json` | `4b70d780c727cdbf4e896c60fa1205dff43a52658dea0eaf3551a3906c79ad81` |
 | `new-policy.json` | `370004c22c4ba741322ae709b2dec8564f349e1d966fb2414d97784f32c292c2` |
 | `tests.json` | `54f4ca7329b24f222e2e7bea3891a164482e25ab6f83f771da0245c5c8d0ac35` |
 | `cases.json` | `e3c73da415b4cf2842d64c7271ff4497c7dfaf621a0eb8a13faff1e44b711cc7` |
 
+The evaluator was built from commit `d6e211d` with the command
+[below](#repeat-it) and Go `go1.27.5-X:nodwarf5`. Another compiler build may give
+a different executable hash. The result hash should not change.
+
+An earlier run at 19:16 gave the same result and verdicts, and its sandbox
+(`sbx_…7b1614`) was destroyed at 19:17:15. It was repeated because a later fix
+changed how the runner saves the end of a run.
+
 ## Lost create reply
 
-Sandcovery created a second sandbox, and the test discarded its reply before the
+In a separate test at 19:17, Sandcovery created a sandbox and the test discarded its reply before the
 runner saw it. Nothing asked Sandcovery to destroy it.
 
 | Check | Result |
@@ -59,7 +67,7 @@ This creates two billable sandboxes and takes about six minutes. Check
 `RIPPLE_LIVE_SANDCOVERY=1` both tests are skipped.
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o /tmp/ripple-eval ./cmd/ripple-eval
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false -o /tmp/ripple-eval ./cmd/ripple-eval
 RIPPLE_LIVE_SANDCOVERY=1 RIPPLE_EVALUATOR=/tmp/ripple-eval \
 RIPPLE_EVALUATOR_SHA256=$(sha256sum /tmp/ripple-eval | cut -d' ' -f1) \
 python3 scripts/credentials.py run SANDCOVERY_API_KEY -- \
