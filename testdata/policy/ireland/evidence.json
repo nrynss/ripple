@@ -123,6 +123,12 @@
       "excerpt": "If a child turned 6 before 1 July 2023, they would need to be registered for an Under 8s GP visit card."
     },
     {
+      "id": "cards-valid-to-cutover",
+      "source": "doh-release-2023",
+      "location": "Notes, PDF page 3",
+      "excerpt": "Under 6s GP visit cards valid up to Saturday 1 July 2023, will be automatically extended."
+    },
+    {
       "id": "eligibility-end",
       "source": "doh-release-2023",
       "location": "Notes, PDF page 3",
@@ -235,7 +241,7 @@
     {
       "id": "birthday-on-cutover",
       "kind": "synthetic_assumption",
-      "description": "A child whose sixth birthday is 1 July 2023 has the card extended. The release covers birthdays before and after that day, not on it."
+      "description": "A child whose sixth birthday is 1 July 2023 has the card extended. The release has no explicit rule for a birthday on that day. It also says that cards valid up to 1 July 2023 are extended, which supports this choice but does not settle it."
     },
     {
       "id": "residence",
@@ -246,6 +252,16 @@
       "id": "other-routes",
       "kind": "synthetic_assumption",
       "description": "Coverage through a medical card or another route is a simplified established fact on a synthetic record; its rules are not reconstructed."
+    },
+    {
+      "id": "other-route-follow-up",
+      "kind": "synthetic_assumption",
+      "description": "A child covered by another route needs no card registration. The HSE page says this only for a medical card."
+    },
+    {
+      "id": "card-record",
+      "kind": "synthetic_assumption",
+      "description": "The card flag means the child was registered for an under-six card at some point. Without an extension, that card ends on the sixth birthday."
     }
   ]
 }

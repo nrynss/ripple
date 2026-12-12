@@ -83,7 +83,14 @@ It also says:
 > an Under 8s GP visit card.
 
 So a child under eight can be entitled and still need to register. The release
-does not say what happens when the sixth birthday is 1 July 2023 itself.
+has no explicit rule for a sixth birthday on 1 July 2023 itself. Its notes do say:
+
+> Under 6s GP visit cards valid up to Saturday 1 July 2023, will be
+> automatically extended.
+
+This supports extending the card in that case, but does not settle it. Read
+literally, it could also cover cards that ended earlier, but the release says
+children who turned 6 before 1 July need to register.
 
 gov.ie refused a direct download with HTTP 403. The archived
 [PDF](../testdata/policy/ireland/doh-release-2023.pdf) is a browser print of the
@@ -96,10 +103,63 @@ These are choices for synthetic data, not official rules.
 
 - **Age boundary:** a child stops being under an age on that birthday.
 - **Birthday on the cut-over:** a child whose sixth birthday is 1 July 2023
-  has the card extended.
+  has the card extended. The notes quoted above support this but do not settle it.
 - **Residence:** every synthetic child is ordinarily resident in the State.
 - **Other routes:** coverage through a medical card or another route is a flag
   on the synthetic record. Its rules are not evaluated.
+- **Follow-up for other routes:** a child covered by another route needs no card
+  registration. The HSE page says this only for a medical card.
+- **Card record:** the card flag means the child was registered for an under-six
+  card at some point. Without an extension, that card ends on the sixth birthday.
+
+## Synthetic cases
+
+The [inputs](../testdata/cases/ireland/cases.json) hold 200 invented children, and
+the [answer key](../testdata/cases/ireland/answers.json) holds the expected results.
+They are joined by `id`. IDs start with `SYN-IE-`, so they cannot be confused with
+the Indian cases. Every record carries `synthetic: true`, and all dates come from
+arithmetic, not from real people.
+
+Both versions are evaluated on **11 August 2023**, the day the expansion took
+effect. Each input has a date of birth, or null if it is missing, and two flags:
+`under_six_card` and `other_route`.
+
+Eligibility and follow-up are separate answers. `follow_up` is one of:
+
+- `register`: the child would need to be registered to get this card.
+- `extended`: the existing card would be extended automatically.
+- `none`: no follow-up for this card. The child has one, is covered another way, or
+  is too old for it.
+- `unclear`: the date of birth is missing.
+
+| ID | Date of birth | Age | Under-six card | Other route | Old | New | Group | Follow-up |
+|---|---|---|---|---|---|---|---|---|
+| SYN-IE-004 | 2017-08-12 | 5 | no | no | eligible | eligible | unchanged | register |
+| SYN-IE-005 | 2017-08-12 | 5 | yes | no | eligible | eligible | unchanged | none |
+| SYN-IE-007 | 2017-08-11 | 6 | no | no | ineligible | eligible | newly_eligible | register |
+| SYN-IE-008 | 2017-08-11 | 6 | yes | no | ineligible | eligible | newly_eligible | extended |
+| SYN-IE-009 | 2017-08-11 | 6 | no | yes | eligible | eligible | unchanged | none |
+| SYN-IE-017 | 2017-07-01 | 6 | yes | no | ineligible | eligible | newly_eligible | extended |
+| SYN-IE-020 | 2017-06-30 | 6 | yes | no | ineligible | eligible | newly_eligible | register |
+| SYN-IE-025 | 2015-08-12 | 7 | no | no | ineligible | eligible | newly_eligible | register |
+| SYN-IE-028 | 2015-08-11 | 8 | no | no | ineligible | ineligible | unchanged | none |
+| SYN-IE-034 | missing | unknown | no | no | unknown | unknown | unclear | unclear |
+| SYN-IE-036 | missing | unknown | no | yes | eligible | eligible | unchanged | none |
+| SYN-IE-200 | 2017-06-30 | 6 | yes | yes | eligible | eligible | unchanged | none |
+
+Expect 98 newly eligible, 100 unchanged, two unclear and none losing eligibility.
+For follow-up, expect 104 to register, 16 extended, 78 with no follow-up and two
+unclear. These counts describe the invented cases only. They say nothing about how
+many real families were affected.
+
+The [generator](../testdata/cases/ireland/generate.go) labels each cohort by hand.
+It never calls Ripple's rule engine or a model. The test works out each answer
+again from the published dates and the assumptions above. To regenerate and check:
+
+```sh
+(cd testdata/cases/ireland && go run .)
+go test ./testdata/cases/ireland
+```
 
 ## Personal data
 
