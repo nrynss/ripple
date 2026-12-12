@@ -1,0 +1,7 @@
+// Package ripple provides the public evidence and synthetic inputs for offline replay.
+package ripple
+
+import "embed"
+
+//go:embed testdata/policy/evidence.json testdata/policy/pib-2069177.txt testdata/rules/old-policy.json testdata/rules/new-policy.json testdata/cases/cases.json internal/evalrun/testdata/tests.json
+var Replay embed.FS
