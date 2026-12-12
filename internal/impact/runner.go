@@ -53,10 +53,10 @@ type Execution struct {
 	CleanupErr error
 }
 
-func (w Workload) prepare() (sandbox.Request, string, error) {
+func (w Workload) prepare() (sandbox.Request, evalrun.Report, error) {
 	req := sandbox.Request{Argv: []string{"./" + EvaluatorFile, "run"}, Outputs: []string{evalrun.ResultsFile}}
 	if strings.TrimSpace(w.ID) == "" || strings.TrimSpace(w.BaseCommit) == "" || strings.TrimSpace(w.CandidateCommit) == "" || len(w.Inputs) != 4 || len(w.SHA256) != 5 {
-		return req, "", errors.New("impact: incomplete workload")
+		return req, evalrun.Report{}, errors.New("impact: incomplete workload")
 	}
 	inputs := evalrun.Inputs{}
 	for _, name := range append([]string{EvaluatorFile}, evalrun.InputNames()...) {
@@ -65,11 +65,11 @@ func (w Workload) prepare() (sandbox.Request, string, error) {
 			data = w.Evaluator
 		}
 		if len(data) == 0 || len(data) > evalrun.MaxBytes {
-			return req, "", fmt.Errorf("impact: invalid size for %s", name)
+			return req, evalrun.Report{}, fmt.Errorf("impact: invalid size for %s", name)
 		}
 		data = bytes.Clone(data)
 		if fmt.Sprintf("%x", sha256.Sum256(data)) != w.SHA256[name] {
-			return req, "", fmt.Errorf("impact: digest mismatch for %s", name)
+			return req, evalrun.Report{}, fmt.Errorf("impact: digest mismatch for %s", name)
 		}
 		req.Inputs = append(req.Inputs, sandbox.File{Path: name, Data: data, Executable: name == EvaluatorFile})
 		if name != EvaluatorFile {
@@ -79,7 +79,7 @@ func (w Workload) prepare() (sandbox.Request, string, error) {
 	// Apply the evaluator's strict transport and synthetic-only checks before
 	// any upload. Even a rejected policy must produce a remote structured verdict.
 	offline, err := evalrun.Run(inputs)
-	return req, offline.EvaluationDate, err
+	return req, offline, err
 }
 
 // Run reserves the run ID before any allocation. An ambiguous failure must
@@ -91,7 +91,7 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	if r.DB == nil || r.Provider == nil {
 		return result, errors.New("impact: missing operations store or provider")
 	}
-	req, date, err := w.prepare()
+	req, offline, err := w.prepare()
 	if err != nil {
 		return result, err
 	}
@@ -119,19 +119,9 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	if err != nil {
 		return result, err
 	}
-	res, err := r.DB.Writer().ExecContext(ctx, `INSERT INTO runs
- (id,base_commit,candidate_commit,evaluator_sha256,dataset_sha256,evaluation_date,status,cleanup_status,started_at)
- VALUES (?,?,?,?,?,?,'allocating','unknown',?) ON CONFLICT(id) DO NOTHING`,
-		w.ID, w.BaseCommit, w.CandidateCommit, w.SHA256[EvaluatorFile], w.SHA256[evalrun.CasesFile], date, time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
+	if err := r.reserve(ctx, w, offline); err != nil {
 		return result, err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return result, err
-	} else if n != 1 {
-		return result, ErrRunExists
-	}
-
 	raw, err := runner.Run(ctx, req)
 	result = Execution{SandboxID: raw.ID, ExitCode: raw.ExitCode, CleanupErr: raw.CleanupErr, Status: "unknown"}
 	cleanup := "unknown"
