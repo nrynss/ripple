@@ -1,0 +1,251 @@
+{
+  "scheme": "Ireland GP Visit Card (children)",
+  "retrieved_on": "2026-12-12",
+  "versions": [
+    {
+      "clause_id": "baseline",
+      "age_under": 6,
+      "effective_date": "2015-07-01",
+      "published_on": "2015-06-26",
+      "citations": [
+        {
+          "supports": "rule",
+          "source": "act-2014-28",
+          "location": "Section 5, inserted section 58B(1) of the Health Act 1970",
+          "excerpt": "The Health Service Executive shall make available without charge a general practitioner medical and surgical service for a person who is ordinarily resident in the State and has not attained the age of six years."
+        },
+        {
+          "supports": "effective_date",
+          "source": "si-2015-267",
+          "location": "Article 2",
+          "excerpt": "sections 1, 3(b), 4, 5, 6 and 10 (except in so far as such section is already in operation) of the Health (General Practitioner Service) Act 2014 (No. 28 of 2014) come into operation is 1 July 2015."
+        },
+        {
+          "supports": "published_on",
+          "source": "si-2015-267",
+          "location": "Notice above the enacting words",
+          "excerpt": "“Iris Oifigiúil” of 26th June, 2015."
+        }
+      ]
+    },
+    {
+      "clause_id": "expansion",
+      "age_under": 8,
+      "effective_date": "2023-08-11",
+      "published_on": "2023-08-11",
+      "citations": [
+        {
+          "supports": "rule",
+          "source": "act-2020-11",
+          "location": "Section 4(b), amending section 58B(1) of the Health Act 1970",
+          "excerpt": "in subsection (1) of section 58B, by the substitution of “eight years” for “six years”."
+        },
+        {
+          "supports": "effective_date",
+          "source": "si-2023-401",
+          "location": "Article 2",
+          "excerpt": "The 11th day of August 2023 is appointed as the day on which section 4 of the Health (General Practitioner Service and Alteration of Criteria for Eligibility) Act 2020 (No. 11 of 2020) shall come into operation."
+        },
+        {
+          "supports": "published_on",
+          "source": "si-2023-401",
+          "location": "Notice above the enacting words",
+          "excerpt": "“Iris Oifigiúil” of 11th August, 2023."
+        }
+      ]
+    }
+  ],
+  "context": [
+    {
+      "id": "ordinary-residence",
+      "source": "hse-under-8s",
+      "location": "Register online",
+      "excerpt": "Your child must currently live in Ireland and intend to live here for at least 1 year."
+    },
+    {
+      "id": "age-scope",
+      "source": "hse-under-8s",
+      "location": "Page introduction",
+      "excerpt": "All children under 8 years of age living in Ireland can get a GP visit card."
+    },
+    {
+      "id": "registration",
+      "source": "hse-under-8s",
+      "location": "Register online",
+      "excerpt": "To register your child you need to provide your:"
+    },
+    {
+      "id": "medical-card-route",
+      "source": "hse-under-8s",
+      "location": "Register online",
+      "excerpt": "If your child has a medical card, you do not need to register. Your child already has access to free GP services."
+    },
+    {
+      "id": "general-route",
+      "source": "hse-gp-visit-cards",
+      "location": "General GP visit card",
+      "excerpt": "Anyone age 8 to 69 can apply for a GP visit card."
+    },
+    {
+      "id": "over-70s-route",
+      "source": "hse-gp-visit-cards",
+      "location": "Over 70s GP visit card",
+      "excerpt": "If you are over 70, you can register for an over 70s GP visit card."
+    },
+    {
+      "id": "carers-route",
+      "source": "hse-gp-visit-cards",
+      "location": "Carers GP visit card",
+      "excerpt": "If you get Carer’s Benefit or Carer’s Allowance, at full or half rate, you can visit your GP for free."
+    },
+    {
+      "id": "registration-opening",
+      "source": "gp-agreement-2023",
+      "location": "Section 9.1, Phasing, PDF page 16",
+      "excerpt": "Children Aged between 6-7 years - Commencement of registration 11th August 2023"
+    },
+    {
+      "id": "later-sections",
+      "source": "commencement-2020-11",
+      "location": "Commencement table, rows S. 5 and S. 6",
+      "excerpt": "Not yet commenced. Commencement order required under s. 7(3)"
+    },
+    {
+      "id": "automatic-extension",
+      "source": "doh-release-2023",
+      "location": "Body, after the Minister's first statement, PDF page 2",
+      "excerpt": "children who turned 6 after 1 July 2023 will have their cards extended automatically by the HSE."
+    },
+    {
+      "id": "registration-still-needed",
+      "source": "doh-release-2023",
+      "location": "Notes, PDF page 4",
+      "excerpt": "If a child turned 6 before 1 July 2023, they would need to be registered for an Under 8s GP visit card."
+    },
+    {
+      "id": "eligibility-end",
+      "source": "doh-release-2023",
+      "location": "Notes, PDF page 3",
+      "excerpt": "Children will be eligible up to their 8th birthday."
+    }
+  ],
+  "sources": [
+    {
+      "id": "act-2014-28",
+      "title": "Health (General Practitioner Service) Act 2014 (No. 28 of 2014), as enacted",
+      "issuer": "Houses of the Oireachtas",
+      "publisher": "Irish Statute Book",
+      "url": "https://www.irishstatutebook.ie/eli/2014/act/28/enacted/en/print",
+      "dated": "2014-07-28",
+      "file": "act-2014-28.html",
+      "sha256": "ac3cc7ee3cbfa76aadac9dfefe719aba9360d8a1e66a454c5b61f3ce8b9b6dfc"
+    },
+    {
+      "id": "si-2015-267",
+      "title": "S.I. No. 267/2015, commencement order",
+      "issuer": "Minister for Health",
+      "publisher": "Irish Statute Book",
+      "url": "https://www.irishstatutebook.ie/eli/2015/si/267/made/en/print",
+      "dated": "2015-06-24",
+      "file": "si-2015-267.html",
+      "sha256": "2aef1fccbd6ad1656bcd7cf997540028bacd15a54a78199ff10eee024a9ca321"
+    },
+    {
+      "id": "act-2020-11",
+      "title": "Health (General Practitioner Service and Alteration of Criteria for Eligibility) Act 2020 (No. 11 of 2020), as enacted",
+      "issuer": "Houses of the Oireachtas",
+      "publisher": "Irish Statute Book",
+      "url": "https://www.irishstatutebook.ie/eli/2020/act/11/enacted/en/print",
+      "dated": "2020-08-02",
+      "file": "act-2020-11.html",
+      "sha256": "456d39bbbcb0ad5d8da6c256151780a1feadf93e9809a1627cfb88efd92ed077"
+    },
+    {
+      "id": "si-2023-401",
+      "title": "S.I. No. 401/2023, commencement order",
+      "issuer": "Minister for Health",
+      "publisher": "Irish Statute Book",
+      "url": "https://www.irishstatutebook.ie/eli/2023/si/401/made/en/print",
+      "dated": "2023-08-10",
+      "file": "si-2023-401.html",
+      "sha256": "6aaa8e2954a089914d0ab7a5ec53f517c12489bfdc83a071f4059208fd150fdb"
+    },
+    {
+      "id": "commencement-2020-11",
+      "title": "Commencement, amendments and SIs for Act No. 11 of 2020, updated to 7 December 2026",
+      "issuer": "Office of the Attorney General",
+      "publisher": "Irish Statute Book",
+      "url": "https://www.irishstatutebook.ie/eli/isbc/2020_11.html",
+      "dated": "2026-12-07",
+      "file": "commencement-2020-11.html",
+      "sha256": "f9b2162dcba31e66df0b7c622ed137bc735d83d84bf8b89b57a02e3d3b4a3494"
+    },
+    {
+      "id": "hse-under-8s",
+      "title": "Under 8s GP visit card",
+      "issuer": "Health Service Executive",
+      "publisher": "HSE",
+      "url": "https://www2.hse.ie/services/schemes-allowances/gp-visit-cards/under-8s/",
+      "dated": null,
+      "file": "hse-under-8s.html",
+      "sha256": "6cab93e82a0ea229a31e5c60d1e1c4430b53e7fe05cc0ba477fbaa84ab22fa1a"
+    },
+    {
+      "id": "hse-gp-visit-cards",
+      "title": "GP visit cards",
+      "issuer": "Health Service Executive",
+      "publisher": "HSE",
+      "url": "https://www2.hse.ie/services/schemes-allowances/gp-visit-cards/gp-visit-cards/",
+      "dated": null,
+      "file": "hse-gp-visit-cards.html",
+      "sha256": "fec61cb431cc8120f31fde00c524c64885b7a2a64f92a29847b2672f884e093e"
+    },
+    {
+      "id": "gp-agreement-2023",
+      "title": "GP Agreement 2023",
+      "issuer": "Department of Health, Health Service Executive and Irish Medical Organisation",
+      "publisher": "HSE",
+      "url": "https://assets.hse.ie/media/documents/GP_Agreement_2023.pdf",
+      "dated": "2023-07-03",
+      "file": "gp-agreement-2023.pdf",
+      "sha256": "6ff1594603685671f80a07a3312e2575b37e5136347e1e72486835e7532aaf8b",
+      "text_file": "gp-agreement-2023.txt",
+      "text_sha256": "44f4e73685d640f2f608e734e639723be3b2c6bed8390958d01fcc2f6fa79c30"
+    },
+    {
+      "id": "doh-release-2023",
+      "title": "Minister for Health encourages families to register for free GP care for children aged 6 and 7",
+      "issuer": "Department of Health",
+      "publisher": "gov.ie",
+      "url": "https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/",
+      "dated": "2023-08-11",
+      "capture": "Printed to PDF from a web browser by the project owner; the page shows last updated 15 August 2023.",
+      "file": "doh-release-2023.pdf",
+      "sha256": "4f54b9a835c325bd49a6e5c94d469a6788955333f5cd549971467c5ccc7796cc",
+      "text_file": "doh-release-2023.txt",
+      "text_sha256": "5d87d184431599270711ef4805689ef1e76dfe9498fb096bf5e277e7505ac3b2"
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "age-boundary",
+      "kind": "synthetic_assumption",
+      "description": "A child is under an age until the day of that birthday, and is no longer under it on the birthday."
+    },
+    {
+      "id": "birthday-on-cutover",
+      "kind": "synthetic_assumption",
+      "description": "A child whose sixth birthday is 1 July 2023 has the card extended. The release covers birthdays before and after that day, not on it."
+    },
+    {
+      "id": "residence",
+      "kind": "synthetic_assumption",
+      "description": "Every synthetic child is ordinarily resident in the State."
+    },
+    {
+      "id": "other-routes",
+      "kind": "synthetic_assumption",
+      "description": "Coverage through a medical card or another route is a simplified established fact on a synthetic record; its rules are not reconstructed."
+    }
+  ]
+}
