@@ -35,6 +35,8 @@ jobs:
           go vet ./testdata/cases ./...
           go test -race -count=1 ./testdata/cases ./...
           CGO_ENABLED=1 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/ripple" ./cmd/ripple
+      - name: Check credential handling offline
+        run: python3 scripts/credentials_test.py
       - name: Run the standalone Linux evaluator without the host
         run: |
           stage=$(mktemp -d)

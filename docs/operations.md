@@ -109,6 +109,9 @@ reconcile decisions created after the snapshot before resuming work.
 
 ## Provider boundaries
 
+Store and load credentials as described in [Credentials](credentials.md).
+Check the [readiness report](readiness.md) before any live call.
+
 Keep this deployment in replay. Live probes require separate account approval,
 provider eligibility, quota and cost checks. Do not add live keys to this
 Compose file. The [runner](../internal/impact/runner.go) bounds execution to

@@ -1,5 +1,5 @@
 // Package agent generates review drafts from public monitor records. Its
-// OpenCode Go endpoint can train on submitted content. Do not add case inputs.
+// OpenCode Go provider retains submitted content. Do not add case inputs.
 package agent
 
 import (
@@ -18,15 +18,18 @@ import (
 
 // OpenCode Go, https://opencode.ai/docs/console/harnesses
 const (
-	Model    = "muse-spark-1.3-contributor"
+	Model    = "subq-savant-1.4-free"
 	endpoint = "https://opencode.ai/inference/go/openai/v1/responses"
-	maxReply = 1 << 20
+	maxReply = 16 << 20
+	// Output tokens include reasoning. Keep this within the model's 4M limit.
+	maxOutput = 1 << 20
+	// Replies are not streamed, so this bounds the whole generation.
+	replyTimeout = 10 * time.Minute
 )
 
-// Client defaults to offline replay only. OpenCode Go is designed for coding
-// agents (https://opencode.ai/docs/console/go). Set LiveUseVerified only after
-// confirming support for policy extraction, checking Contributor training and
-// quota settings, and disabling balance overages on the provider account.
+// Client defaults to offline replay only. Set LiveUseVerified only after the
+// readiness checks in docs/readiness.md pass. The free model does not train on
+// requests, but the provider retains them and may review them for misuse.
 type Client struct {
 	LiveUseVerified bool
 	APIKey          string
@@ -67,7 +70,7 @@ func (c Client) ask(ctx context.Context, session, instructions string, input any
 	if err != nil {
 		return "", errors.New("invalid public input")
 	}
-	body, err := json.Marshal(request{Model, instructions, string(data), false, 4096})
+	body, err := json.Marshal(request{Model, instructions, string(data), false, maxOutput})
 	if err != nil {
 		return "", err
 	}
@@ -79,7 +82,7 @@ func (c Client) ask(ctx context.Context, session, instructions string, input any
 	req.Header.Set("x-opencode-session", session)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	client := http.Client{Transport: c.Transport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: c.Transport, Timeout: replyTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
 		return "", errors.New("OpenCode Go request failed")

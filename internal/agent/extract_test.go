@@ -117,7 +117,7 @@ func TestExtraction(t *testing.T) {
 				}
 				b, err := io.ReadAll(r.Body)
 				var q request
-				if err != nil || json.Unmarshal(b, &q) != nil || q.Model != "muse-spark-1.3-contributor" || q.Store {
+				if err != nil || json.Unmarshal(b, &q) != nil || q.Model != "subq-savant-1.4-free" || q.Store || q.MaxOutputTokens != maxOutput {
 					t.Fatal("invalid request")
 				}
 				for _, forbidden := range []string{"canary-secret", "SYN-", "household", "case_id", "decision", "1954-10", "previous_response_id"} {
