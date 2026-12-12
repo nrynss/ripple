@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -181,6 +182,9 @@ func TestLostSandboxLeavesOtherRunsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Runs before the workspace closes, which waits for the run.
+	release := sync.OnceFunc(func() { close(net.release) })
+	t.Cleanup(release)
 	waitGap(t, a, "offered")
 	amend(t, a)
 	s := httptest.NewServer(a.Handler())
@@ -198,7 +202,7 @@ func TestLostSandboxLeavesOtherRunsAlone(t *testing.T) {
 	if net.destroys.Load() != 0 {
 		t.Error("destroyed a sandbox in use")
 	}
-	close(net.release)
+	release()
 	a.Close()
 	if body := request(t, s, "alice", "GET", "/api/runs/"+first.ID+"/snapshot", "", "", 200); !strings.Contains(body, `"status":"done"`) {
 		t.Fatal(body)

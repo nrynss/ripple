@@ -348,6 +348,54 @@ func TestUnsavedEndingBlocks(t *testing.T) {
 	}
 }
 
+// A possibly live sandbox blocks before its ending is written, so a run already
+// waiting for the writer cannot slip in ahead of a slow save.
+func TestEndingBlocksBeforeItIsSaved(t *testing.T) {
+	r := cloudRunner(t, &cloud{})
+	w := testWorkload(t, []byte("trusted fake"))
+	_, report, err := w.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reserve(t.Context(), w, report); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := r.DB.BeginWrite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	end := ending{status: "unknown", cleanup: "unknown", finished: stamp(time.Now())}
+	saved := make(chan error, 1)
+	go func() { saved <- r.finish(t.Context(), w.ID, end) }()
+	for len(r.unsaved()) == 0 {
+		select {
+		case err := <-saved:
+			t.Fatal("finished while another writer was active", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	// The save cannot have failed yet, so this came before it.
+	if len(saved) != 0 {
+		t.Fatal("blocked only after the save failed")
+	}
+	if open, err := r.Unresolved(t.Context()); err != nil || !open {
+		t.Fatal(open, err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil || len(r.unsaved()) != 0 {
+		t.Fatal(err)
+	}
+	// A copy left behind after the row was closed must not block forever.
+	r.hold(w.ID, end)
+	age(t, r, w.ID, sandboxTTL+settleGrace)
+	if err := r.Reconcile(t.Context()); err != nil || len(r.unsaved()) != 0 {
+		t.Fatal("stale ending still blocks", err)
+	}
+}
+
 func TestReconcileLeavesActiveRunsAlone(t *testing.T) {
 	c := &cloud{}
 	r := cloudRunner(t, c)
