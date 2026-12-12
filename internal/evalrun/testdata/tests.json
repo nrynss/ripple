@@ -1,0 +1,69 @@
+{
+  "evaluation_date": "2024-10-29",
+  "checks": [
+    {
+      "id": "SYN-001",
+      "synthetic": true,
+      "date_of_birth": "1954-10-30",
+      "previously_eligible": false,
+      "old": "ineligible",
+      "new": "ineligible"
+    },
+    {
+      "id": "SYN-002",
+      "synthetic": true,
+      "date_of_birth": "1954-10-30",
+      "previously_eligible": true,
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-003",
+      "synthetic": true,
+      "date_of_birth": "1954-10-29",
+      "previously_eligible": false,
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-004",
+      "synthetic": true,
+      "date_of_birth": "1954-10-29",
+      "previously_eligible": true,
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-005",
+      "synthetic": true,
+      "date_of_birth": null,
+      "previously_eligible": false,
+      "old": "ineligible",
+      "new": "unknown"
+    },
+    {
+      "id": "SYN-006",
+      "synthetic": true,
+      "date_of_birth": null,
+      "previously_eligible": true,
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-007",
+      "synthetic": true,
+      "date_of_birth": "1954-10-28",
+      "previously_eligible": false,
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-008",
+      "synthetic": true,
+      "date_of_birth": "1954-10-28",
+      "previously_eligible": true,
+      "old": "eligible",
+      "new": "eligible"
+    }
+  ]
+}
