@@ -2,8 +2,8 @@
 
 Recorded for [T8.4](https://github.com/nrynss/ripple/issues/53). These are real
 calls to `subq-savant-1.4-free` through OpenCode Go. The
-[preflight](credentials.md#check-readiness) at 19:27 UTC, before the runs, found the model free and
-not used for training. The recorded run stayed at zero cost and zero paid allowance.
+[preflight](credentials.md#check-readiness) at 19:08 UTC, before the first run, and
+again at 19:27 found the model free and not used for training. The recorded run stayed at zero cost and zero paid allowance.
 
 Only public release text, invented test sentences and the fixed rule template
 were sent. The check stops if a prompt contains the key, a case ID, or words
