@@ -31,6 +31,8 @@ type Live struct {
 	Sandcovery     sandcovery.Config
 	// Transport carries monitor, model and registry requests. Nil uses net/http.
 	Transport http.RoundTripper
+	// PollEvery schedules source checks. Zero leaves only manual ones.
+	PollEvery time.Duration
 }
 
 // Gap names a capability the workspace cannot offer and the reason. Reasons
@@ -95,7 +97,7 @@ func (a *API) lacks(capability, reason string) {
 // no sandbox. A missing setting leaves that capability unavailable.
 func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	var err error
-	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport})
+	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport, Limits: liveLimits})
 	if err != nil {
 		return err
 	}

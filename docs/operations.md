@@ -11,7 +11,7 @@ job progress, in run manifests and in every [assistant result](mcp.md#tool-contr
 
 | | `replay` | `live` |
 |---|---|---|
-| Source | The archived PM-JAY release | Official PIB releases, when a client calls `check_for_updates` or `POST /api/monitor`. The screens have no control for this. |
+| Source | The archived PM-JAY release | Official PIB releases, on a [schedule](#check-the-official-source) or on request |
 | Extraction | Recorded replies | SubQ Savant, with `OPENCODE_API_KEY` |
 | Sandbox | The linked evaluator, in process | Sandcovery, with `SANDCOVERY_API_KEY` |
 | Translation | A local fixture | Manual queue until a provider is approved |
@@ -43,6 +43,27 @@ were removed, then starts and keeps checking. The sandbox stays unavailable unti
 that succeeds. If the check fails, restore the connection and restart. It covers
 only sandboxes whose ID was recorded. If the reply to a create request was lost,
 check Sandcovery yourself.
+
+## Check the official source
+
+Live reads today's PIB listing at startup and every 30 minutes. Set
+`RIPPLE_POLL_INTERVAL` to a duration from `10m` to `24h`, or to `0` for manual
+checks only. The live inbox shows the last check, its result and recent releases,
+with a **Check now** button. Replay has no schedule and never contacts PIB.
+
+The schedule, the inbox and assistants share these [limits](../internal/httpapi/monitoring.go):
+
+- One check at a time, and at least one minute between checks, including after a restart. `POST /api/monitor` returns 429 with `Retry-After` if it comes too soon.
+- 60 seconds per check, which stops early on shutdown.
+- 20 releases per check, one second apart. The rest wait for the next check. Releases already read are read again after six hours.
+
+A check stops if PIB answers 429. A release that cannot be fetched is retried, and
+one that cannot be understood is marked for manual reading. PIB lists only the
+current day in India, so an empty listing overnight is normal. A release published
+after the last check before midnight there can be missed.
+
+Every distinct page is kept in the documents directory. PIB pages differ on each
+request, so expect about 0.2 MB per read and watch the disk.
 
 ## The packaged replay
 

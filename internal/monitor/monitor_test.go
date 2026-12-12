@@ -84,7 +84,7 @@ func TestConditionalReplacement(t *testing.T) {
 	requests := 0
 	tr := transport(func(r *http.Request) (*http.Response, error) {
 		requests++
-		if round > 0 && (r.Header.Get("If-None-Match") != "v1" || r.Header.Get("If-Modified-Since") != "Tue, 29 Oct 2024 10:00:00 GMT") {
+		if round > 0 && (r.Header.Get("If-None-Match") != `"v1"` || r.Header.Get("If-Modified-Since") != "Tue, 29 Oct 2024 10:00:00 GMT") {
 			t.Fatal("missing validators")
 		}
 		var body string
@@ -109,7 +109,7 @@ func TestConditionalReplacement(t *testing.T) {
 			t.Fatalf("unexpected request %v", r.URL)
 		}
 		res := response(200, body)
-		res.Header.Set("ETag", "v1")
+		res.Header.Set("ETag", `"v1"`)
 		res.Header.Set("Last-Modified", "Tue, 29 Oct 2024 10:00:00 GMT")
 		return res, nil
 	})

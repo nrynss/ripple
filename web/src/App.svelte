@@ -7,6 +7,7 @@
   import Review from './lib/review/Review.svelte'
   import { review } from './lib/review/review'
   import Live from './lib/Live.svelte'
+  import Monitor from './lib/monitor/Monitor.svelte'
   import { workspace } from './lib/workspace'
 
   const routes = [
@@ -92,6 +93,7 @@
     <section role="status">Loading workspace…</section>
   {:then w}
   {#if w.mode === 'live'}
+    {#if route.id === 'inbox'}<Monitor/>{/if}
     <Live data={w}/>
   {:else}
   {#await request}
