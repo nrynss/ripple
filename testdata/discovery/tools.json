@@ -1,0 +1,12 @@
+{
+  "id":"ag_demo",
+  "handle":"demo",
+  "current":{
+    "endpointId":"ep_demo",
+    "hash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "tools":[
+      {"name":"translate","inputSchema":{"type":"object","properties":{"text":{"type":"string"},"target_language":{"type":"string"}},"required":["text","target_language"]}},
+      {"name":"fetch","inputSchema":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}
+    ]
+  }
+}
