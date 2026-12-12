@@ -52,7 +52,7 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			if !a.hasAmendment() {
 				return []string{}, nil
 			}
-			return []string{a.candidate.Scheme}, nil
+			return []string{a.current().Scheme}, nil
 		},
 		Refresh: a.assistantCheck,
 		Pending: func(ctx context.Context) (any, error) {
@@ -62,7 +62,7 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			}
 			pending := []map[string]string{}
 			if state.Status == "pending" || state.Status == "blocked" {
-				pending = append(pending, map[string]string{"scheme": a.candidate.Scheme, "candidate_commit": a.candidate.CandidateCommit, "status": state.Status})
+				pending = append(pending, map[string]string{"scheme": a.current().Scheme, "candidate_commit": a.current().CandidateCommit, "status": state.Status})
 			}
 			return pending, nil
 		},
@@ -70,7 +70,7 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			if !a.hasAmendment() {
 				return nil, noAmendment
 			}
-			return a.candidate, nil
+			return a.current(), nil
 		},
 		Impact: func(ctx context.Context) (any, error) {
 			if !a.hasAmendment() {

@@ -1,9 +1,12 @@
 import { createEventStream } from '@nrynss/chaaya/core'
 import oldPolicy from '../../../../testdata/rules/old-policy.json'
 import newPolicy from '../../../../testdata/rules/new-policy.json'
+import evidence from '../../../../testdata/policy/evidence.json'
 
+export type Mode = 'replay' | 'live'
+type Expression = { op: string, field?: string, value?: unknown, children?: Expression[] }
 type Policy = {
-  expression: unknown
+  expression: Expression
   effective_from: string
   evidence: Record<string, { passage: string, location: string, source_sha256: string }>
 }
@@ -12,12 +15,28 @@ type Candidate = {
   changes: { clause_id: string, kind: string }[]
 }
 export type Review = {
-  candidate: Candidate, reviewer: string, latest: string, status: string
+  candidate: Candidate, reviewer: string, latest: string, status: string, dated_by?: string
 }
 export type Snapshot = {
   run_id: string, revision: number, stage: string, mode: string
   status: 'running' | 'done' | 'failed' | 'interrupted'
   counts?: Record<string, number>
+}
+
+// Say what the proposed expression does, and nothing it does not.
+export function describe(policy: Policy) {
+  const [prior, added, ...rest] = policy.expression.children ?? []
+  if (policy.expression.op === 'any' && !rest.length && prior?.field === 'previously_eligible' && prior.value === true &&
+      added?.field === 'age_on_date' && added.op === 'gte') {
+    return `Keep earlier coverage and include everyone aged ${added.value} or older.`
+  }
+  return 'Compare the complete expressions below.'
+}
+
+// A live citation records its own release. The replay excerpt has a fixed one.
+export function sourceURL(mode: Mode, location: string) {
+  if (mode === 'replay') return evidence.expansion.url
+  return location.startsWith('https://www.pib.gov.in/') ? location : undefined
 }
 
 export async function review(): Promise<Review> {
@@ -36,16 +55,21 @@ export async function review(): Promise<Review> {
   return data
 }
 
+// The server's own explanation, which is fixed text safe to show.
+export class Refused extends Error {}
+
 export async function post(path: string, body?: unknown) {
   const res = await fetch(path, {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
   })
-  if (!res.ok) throw new Error('Refresh the review')
+  if (res.status >= 400 && res.status < 500) throw new Refused((await res.text()).trim().slice(0, 300))
+  // A proxy can fail after the service accepted the request.
+  if (!res.ok) throw new Error('Unconfirmed')
   return res.json()
 }
 
-export function watch(id: string, update: (s: Snapshot) => void, connection: (c: string) => void) {
+export function watch(id: string, mode: Mode, update: (s: Snapshot) => void, connection: (c: string) => void) {
   let revision = 0
   const base = '/api/runs/' + encodeURIComponent(id)
   const stream = createEventStream(base + '/events', {
@@ -57,7 +81,7 @@ export function watch(id: string, update: (s: Snapshot) => void, connection: (c:
     },
     onFrame(frame) {
       const next: Snapshot = JSON.parse(frame.data)
-      if (next.run_id !== id || next.mode !== 'replay' || !Number.isSafeInteger(next.revision) || next.revision <= revision) return
+      if (next.run_id !== id || next.mode !== mode || !Number.isSafeInteger(next.revision) || next.revision <= revision) return
       revision = next.revision
       update(next)
       if (next.status !== 'running') stream.close()

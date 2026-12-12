@@ -52,7 +52,7 @@ func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB
 
 func TestReplay(t *testing.T) {
 	c, m, digest, _, _ := fixture(t)
-	r := c.Extract(t.Context(), m, digest)
+	r := c.Extract(t.Context(), m, digest, "")
 	if r.Status != Reviewed || r.Candidate == nil || r.Candidate.Evidence["expansion"].SourceSHA256 != digest {
 		t.Fatal(r)
 	}
@@ -60,7 +60,7 @@ func TestReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("sent corrupt archive"); return nil, nil })
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
 		t.Fatal(got)
 	}
 }
@@ -131,7 +131,7 @@ func TestExtraction(t *testing.T) {
 				}
 				for k := range in {
 					switch k {
-					case "text", "source_sha256", "location", "demonstration_date", "fields", "baseline", "repair", "draft":
+					case "text", "source_sha256", "location", "demonstration_date", "confirmed_date", "fields", "baseline", "repair", "draft":
 					default:
 						t.Fatalf("unexpected input %q", k)
 					}
@@ -162,7 +162,7 @@ func TestExtraction(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})
-			got := c.Extract(t.Context(), m, digest)
+			got := c.Extract(t.Context(), m, digest, "")
 			if got.Status != tc.status || (got.Candidate != nil) != tc.draft || calls != len(tc.replies) || strings.Contains(got.Reason, "canary-secret") || got.Status == NeedsReview && got.Reason == "" {
 				t.Fatalf("got %+v calls %d", got, calls)
 			}
@@ -177,7 +177,7 @@ func TestUnverifiedLiveUse(t *testing.T) {
 		t.Fatal("attempted unverified provider use")
 		return nil, nil
 	})
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "classification" || !strings.Contains(got.Reason, "unverified") {
 		t.Fatal(got)
 	}
 }
@@ -201,7 +201,59 @@ func TestTamperedPassageAndDigest(t *testing.T) {
 		t.Fatal("sent text unrelated to archive")
 		return nil, nil
 	})
-	if got := c.Extract(t.Context(), m, digest); got.Status != NeedsReview || got.Stage != "source" {
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
 		t.Fatal(got)
+	}
+}
+
+func TestConditional(t *testing.T) {
+	const quote = "all senior citizens aged 70 years and above"
+	for text, want := range map[string]bool{
+		"The PM launched cover for " + quote + ". This helps all senior citizens regardless of income.":                 false,
+		"Unless it rains, trains run. Officials spoke. The PM launched cover for " + quote + ". It helps. If so, good.": false,
+		quote: false,
+		"Cover for " + quote + ", with the exception of those in another scheme.":               true,
+		"Cover for " + quote + ", provided they are not in another scheme.":                     true,
+		"Cover for " + quote + " if they are not covered.":                                      true,
+		"Cover for " + quote + " whose income is below 3 lakh.":                                 true,
+		"Cover for " + quote + ", said Dr. Rao, except those in another scheme.":                true,
+		"Cover for " + quote + ". Those in another scheme are excluded.":                        true,
+		"Cover for " + quote + ". The scheme was not implemented in two states.":                true,
+		"Cover for " + quote + ". It helps. Later, cover for " + quote + " unless they refuse.": true,
+	} {
+		if conditional(text, quote) != want {
+			t.Errorf("want %v: %s", want, text)
+		}
+	}
+}
+
+func TestExclusion(t *testing.T) {
+	for text, want := range map[string]bool{
+		"informed that the scheme was not implemented in Delhi and West Bengal": true,
+		"It is not being implemented there":                                     true,
+		"It has not yet been rolled out there":                                  true,
+		"All states, with the exception of two":                                 true,
+		"Cover for all senior citizens aged 70 years":                           false,
+	} {
+		if exclusion.MatchString(text) != want {
+			t.Errorf("want %v: %s", want, text)
+		}
+	}
+}
+
+func TestStatedDate(t *testing.T) {
+	if states("From 29 October 2024", "2024-10-09") || states("ref 12024-10-29", "2024-10-29") {
+		t.Fatal("matched part of another date")
+	}
+	if !states("From 29 October 2024, all", "2024-10-29") || !states("(2024-10-29)", "2024-10-29") {
+		t.Fatal("missed a stated date")
+	}
+}
+
+func TestLongReleaseIsQuick(t *testing.T) {
+	start := time.Now()
+	conditional(strings.Repeat("Go. A ", 22000)+"aged 70", "aged 70")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatal("condition check took", took)
 	}
 }

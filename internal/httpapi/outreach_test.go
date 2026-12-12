@@ -21,7 +21,7 @@ func TestDraftApproval(t *testing.T) {
 	run := snap.RunID
 	base := "/api/runs/" + run
 	request(t, s, "alice", "GET", base+"/events", "", "", 200)
-	c := a.candidate
+	c := a.current()
 	approval, _ := json.Marshal(history.ApprovalRequest{RunID: run, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
 	request(t, s, "alice", "POST", "/api/approve", "approve", string(approval), 200)
 	detail := func(id string) string {

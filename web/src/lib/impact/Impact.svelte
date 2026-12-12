@@ -2,10 +2,9 @@
   import { ChevronRight, X } from '@lucide/svelte'
   import { groups, type Group, type Answer } from '../../fixtures'
   import { age, caseURL, detail, keys, summary, type Detail, type Row } from './impact'
-  import { post } from '../review/review'
-  import evidence from '../../../../testdata/policy/evidence.json'
+  import { post, sourceURL, type Mode } from '../review/review'
 
-  let { answers }: { answers: Answer[] } = $props()
+  let { answers, mode = 'replay' }: { answers: Answer[], mode?: Mode } = $props()
   const load = () => summary(answers)
   let request = $state(load())
   let filter = $state<Group | ''>('')
@@ -97,7 +96,7 @@
 <dialog bind:this={modal} oncancel={reset} aria-labelledby="case-heading">
   <div class="drawer">
     <div class="head">
-      <div><div class="label">Synthetic household · Replay</div><h2 id="case-heading">{selected?.id}</h2></div>
+      <div><div class="label">Synthetic household · {mode === 'replay' ? 'Replay' : 'Live'}</div><h2 id="case-heading">{selected?.id}</h2></div>
       <button class="close" aria-label="Close case" onclick={reset}><X/></button>
     </div>
     {#if selected && pending}
@@ -114,7 +113,7 @@
               <strong>{id === 'baseline' ? 'Prior coverage' : 'Age threshold'}</strong> · {phase.result.matched.includes(id) ? 'Matched' : phase.result.failed.includes(id) ? 'Not matched' : 'Unknown'}
               <p>{citation.passage}</p>
               {#if id === 'expansion'}
-                <a href={evidence.expansion.url} rel="noreferrer" target="_blank">PIB · Background, paragraph 1 ↗</a>
+                <a href={sourceURL(mode, citation.location)} rel="noreferrer" target="_blank">PIB{mode === 'replay' ? ' · Background, paragraph 1' : ' release'} ↗</a>
               {:else}
                 <small>Synthetic assumption</small>
               {/if}

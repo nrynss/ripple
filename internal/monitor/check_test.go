@@ -422,3 +422,78 @@ func TestUnwritableStoreIsNotTheSourcesFault(t *testing.T) {
 	}
 	refresh(t, m, 2)
 }
+
+// An approval looks up the pending row its amendment cites, so nothing the
+// monitor reads later may remove that row or change its text.
+func TestCitedReleaseStaysPending(t *testing.T) {
+	ids, requests := []string{"123"}, []string{}
+	body := article
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, body) }), nil)
+	cited, err := m.Release(t.Context(), "123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		d, err := m.Find(t.Context(), cited.SHA256)
+		if err != nil || d.Status != Pending || d.URL != cited.URL {
+			t.Fatal(when, d, err)
+		}
+		if text, err := d.VerifiedPassage(m.archive); err != nil || text != cited.Text {
+			t.Fatal(when, text, err)
+		}
+	}
+	revised := strings.Replace(article, "New", "Revised", 1)
+	for _, step := range []struct{ when, body string }{
+		{"same bytes", article}, {"new presentation", article + "<footer>1</footer>"}, {"error page", "<html>down"},
+		{"recovery", article + "<footer>2</footer>"}, {"revision", revised}, {"error page again", "<html>down"},
+		{"restored", article}, {"revised again", revised}, {"restored with new bytes", article + "<footer>3</footer>"},
+	} {
+		body = step.body
+		if _, err := m.Refresh(t.Context()); err != nil {
+			t.Fatal(step.when, err)
+		}
+		check(step.when)
+	}
+	// Reading the release again cites the same source, not a second one.
+	if d, err := m.Release(t.Context(), "123"); err != nil || d.SHA256 != cited.SHA256 {
+		t.Fatal("cited another copy", d.SHA256, err)
+	}
+	// A later parser might fail on bytes that were readable before.
+	if _, err := m.record(t.Context(), nil, Document{ID: "123", URL: cited.URL, SHA256: cited.SHA256, Status: Review}); err != nil {
+		t.Fatal(err)
+	}
+	check("parser change")
+}
+
+func TestRepeatedErrorPageReopensReview(t *testing.T) {
+	ids, requests := []string{"1"}, []string{}
+	body := "<html>down"
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, body) }), nil)
+	refresh(t, m, 1)
+	body = article
+	refresh(t, m, 1)
+	body = "<html>down"
+	refresh(t, m, 1)
+	if docs, err := m.Recent(t.Context(), 9); err != nil || len(docs) != 2 || docs[0].Status != Review {
+		t.Fatal(docs, err)
+	}
+}
+
+// One page that a person asks for is outside the limits on checks.
+func TestReleaseIsOutsideTheLimit(t *testing.T) {
+	var ids, requests []string
+	m := open(t, t.TempDir(), serve(&ids, &requests, func(string) *http.Response { return response(200, article) }), nil)
+	m.limits.Interval = time.Hour
+	refresh(t, m, 0)
+	next, before := m.next, last(t, m)
+	if _, err := m.Release(t.Context(), "123"); err != nil || len(requests) != 2 {
+		t.Fatal(err, requests)
+	}
+	if !m.next.Equal(next) || last(t, m) != before {
+		t.Fatal("a release read changed the schedule or the last check")
+	}
+	if _, err := m.Refresh(t.Context()); !errors.As(err, new(Limited)) {
+		t.Fatal(err)
+	}
+}

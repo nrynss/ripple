@@ -286,13 +286,17 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return changes, err
 	}
-	// A change back to identical bytes replaces its old row to become the newest.
-	insert := "INSERT OR REPLACE"
 	if known {
 		d.Status = "duplicate"
-		insert = "INSERT OR IGNORE"
+	} else {
+		// A repeat of identical bytes moves to the end as the newest row. An
+		// amendment may cite a pending row, so readable text is replaced only by
+		// readable text, which is pending again.
+		if _, err = tx.ExecContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?)`, d.Mode, d.ID, d.SHA256, d.Status == Pending); err != nil {
+			return changes, err
+		}
 	}
-	_, err = tx.ExecContext(ctx, insert+` INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
 		d.Mode, d.ID, d.URL, d.SHA256, d.TextSHA256, d.Text, d.PublishedAt.Format(time.RFC3339Nano), d.DiscoveredAt.Format(time.RFC3339Nano), d.Status)
 	if err != nil {
 		return changes, err

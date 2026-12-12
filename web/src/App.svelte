@@ -94,7 +94,22 @@
   {:then w}
   {#if w.mode === 'live'}
     {#if route.id === 'inbox'}<Monitor/>{/if}
-    <Live data={w}/>
+    {#if route.id === 'inbox' || !w.amendment}
+      <Live data={w} changed={recheck}/>
+    {:else if route.id === 'review'}
+      {#await amendment}
+        <section role="status">Loading evidence…</section>
+      {:then state}
+        <Review data={state} mode="live"/>
+      {:catch}
+        <section><p role="alert">Could not load the amendment.</p>
+        <button class="action" onclick={() => amendment = loadReview()}>Reload review</button></section>
+      {/await}
+    {:else if route.id === 'impact'}
+      <Impact answers={[]} mode="live"/>
+    {:else}
+      <Outreach answers={[]}/>
+    {/if}
   {:else}
   {#await request}
     <section role="status">Loading synthetic cases…</section>

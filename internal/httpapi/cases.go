@@ -9,13 +9,16 @@ import (
 	"maps"
 	"net/http"
 
+	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/policy"
 )
 
-func (a *API) activeRun(ctx context.Context) (string, error) {
+func (a *API) activeRun(ctx context.Context) (string, error) { return a.activeRunOf(ctx, a.current()) }
+
+func (a *API) activeRunOf(ctx context.Context, c history.Candidate) (string, error) {
 	var id string
-	err := a.db.Reader().QueryRowContext(ctx, `SELECT a.run_id FROM approvals a JOIN active_policies p ON a.id=p.approval_id AND a.merged_commit=p.active_commit WHERE p.scheme=? AND a.id=? AND a.status='active'`, a.candidate.Scheme, a.candidate.CandidateCommit).Scan(&id)
+	err := a.db.Reader().QueryRowContext(ctx, `SELECT a.run_id FROM approvals a JOIN active_policies p ON a.id=p.approval_id AND a.merged_commit=p.active_commit WHERE p.scheme=? AND a.id=? AND a.status='active'`, c.Scheme, c.CandidateCommit).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -68,7 +71,7 @@ func (a *API) impactFor(ctx context.Context, u Reviewer) (impactView, error) {
 		return impactView{}, nil
 	}
 	m, err := impact.LoadManifest(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != a.candidate.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
+	if err != nil || m.CandidateCommit != a.current().CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
 		return impactView{}, impact.ErrUnverified
 	}
 	comparison := m.Report.Comparison
@@ -109,15 +112,16 @@ func (a *API) caseDetail(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	respond(w, 200, view)
 }
 func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseView, error) {
+	current := a.current() // one draft throughout, even if it is replaced
 	snap, err := a.ownedRun(ctx, u, id)
 	if err != nil || snap.Status != "done" {
 		return caseView{}, sql.ErrNoRows
 	}
 	m, err := impact.LoadManifest(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != a.candidate.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
+	if err != nil || m.CandidateCommit != current.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
 		return caseView{}, impact.ErrUnverified
 	}
-	active, err := a.activeRun(ctx)
+	active, err := a.activeRunOf(ctx, current)
 	if err != nil {
 		return caseView{}, errors.New("unavailable")
 	}
@@ -142,8 +146,8 @@ func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseV
 				return caseView{}, errors.New("unavailable")
 			}
 		} else {
-			old, e1 := policy.Parse(a.candidate.OldPolicy)
-			next, e2 := policy.Parse(a.candidate.NewPolicy)
+			old, e1 := policy.Parse(current.OldPolicy)
+			next, e2 := policy.Parse(current.NewPolicy)
 			if e1 != nil || e2 != nil {
 				return caseView{}, errors.New("unavailable")
 			}

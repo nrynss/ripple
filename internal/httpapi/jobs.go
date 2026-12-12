@@ -108,6 +108,7 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 	if a.runner.Provider == nil {
 		return "", mcp.Unavailable("sandbox is not available")
 	}
+	candidate := a.current() // a reviewer may replace it while this runs
 	// Start only enqueues the job. Do not allocate before committing its
 	// owner and idempotency binding. Close releases the worker on failure.
 	ready := make(chan string, 1)
@@ -118,7 +119,7 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 		if !ok {
 			return nil, errors.New("preview not reserved")
 		}
-		work := a.workload(id)
+		work := a.workloadOf(candidate, id)
 		result, err := a.runner.Run(ctx, work, func(stage string) { progress(job.Progress{Stage: stage}) })
 		if err != nil {
 			return nil, errors.New("preview failed")

@@ -4,7 +4,10 @@ const check = { started_at:'2026-12-13T04:30:00Z', finished_at:'2026-12-13T04:30
 const release = { id:'123', url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=123&lang=1&reg=3', sha256:'a', status:'pending', excerpt:'A new policy', published_at:'2026-12-13T04:00:00Z', discovered_at:'2026-12-13T04:30:02Z' }
 const source = { mode:'live', every_seconds:1800, last_check:check, documents:[release] }
 
-const live = (page: Page) => page.route('**/api/workspace', r => r.fulfill({ json: { mode:'live', amendment:false, unavailable:[] } }))
+async function live(page: Page) {
+  await page.route('**/api/workspace', r => r.fulfill({ json: { mode:'live', amendment:false, unavailable:[] } }))
+  await page.route('**/api/amendments', r => r.fulfill({ json: [] }))
+}
 
 test('the live inbox shows the last check, its releases and a manual check', async ({ page }) => {
   await page.setViewportSize({ width:320, height:780 })
