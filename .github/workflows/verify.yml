@@ -1,0 +1,53 @@
+name: Verify Ripple
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.3'
+      - name: Build the workspace and run keyboard tests
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Check the service and offline fixtures
+        run: |
+          go mod verify
+          go vet ./testdata/cases ./...
+          go test -race -count=1 ./testdata/cases ./...
+          CGO_ENABLED=1 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/ripple" ./cmd/ripple
+      - name: Run the standalone Linux evaluator without the host
+        run: |
+          stage=$(mktemp -d)
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o "$stage/ripple-eval" ./cmd/ripple-eval
+          cp testdata/rules/{old,new}-policy.json testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage"
+          cd "$stage"
+          test "$(wc -c < ripple-eval)" -le 8388608
+          ./ripple-eval run
+          sha256sum ripple-eval results.json > hashes
+          ./ripple-eval run
+          sha256sum -c hashes
+          jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json
+      - name: Build and restart the packaged replay
+        run: |
+          docker build --platform=linux/amd64 -t ripple:ci .
+          python3 deploy/smoke.py ripple:ci
