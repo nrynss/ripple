@@ -31,38 +31,45 @@ type impactView struct {
 // Prefer the approved run, even if the reviewer launched another preview.
 // An approval never grants access to a different reviewer's preview.
 func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) {
-	ctx := r.Context()
+	view, err := a.impactFor(r.Context(), u)
+	if err != nil {
+		status := 503
+		if errors.Is(err, impact.ErrUnverified) {
+			status = 409
+		}
+		http.Error(w, "impact unavailable", status)
+		return
+	}
+	respond(w, 200, view)
+}
+
+func (a *API) impactFor(ctx context.Context, u Reviewer) (impactView, error) {
 	active, err := a.activeRun(ctx)
 	if err != nil {
-		http.Error(w, "impact unavailable", 503)
-		return
+		return impactView{}, errors.New("unavailable")
 	}
 	id := active
 	if id == "" {
 		state, err := a.reviewState(ctx, u)
 		if err != nil {
-			http.Error(w, "impact unavailable", 503)
-			return
+			return impactView{}, errors.New("unavailable")
 		}
 		id = state.Latest
 	}
 	snap, err := a.ownedRun(ctx, u, id)
 	if err != nil || snap.Status != "done" {
-		respond(w, 200, impactView{})
-		return
+		return impactView{}, nil
 	}
 	m, err := impact.LoadManifest(ctx, a.db, id)
 	if err != nil || m.CandidateCommit != a.candidate.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
-		http.Error(w, "invalid impact", 409)
-		return
+		return impactView{}, impact.ErrUnverified
 	}
 	comparison := m.Report.Comparison
 	view := impactView{RunID: id, Active: id == active}
 	if view.Active {
 		view.CaseSummary, err = impact.Summary(ctx, a.db, id)
 		if err != nil || !maps.Equal(comparison.Counts, view.Counts) {
-			http.Error(w, "impact unavailable", 503)
-			return
+			return impactView{}, errors.New("unavailable")
 		}
 	} else {
 		view.Counts = comparison.Counts
@@ -70,7 +77,7 @@ func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) 
 			view.Cases = append(view.Cases, impact.CaseRow{ID: c.ID, Group: c.Group})
 		}
 	}
-	respond(w, 200, view)
+	return view, nil
 }
 
 type caseView struct {
@@ -80,60 +87,65 @@ type caseView struct {
 }
 
 func (a *API) caseDetail(w http.ResponseWriter, r *http.Request, u Reviewer) {
-	ctx := r.Context()
-	id, caseID := r.PathValue("id"), r.PathValue("case")
+	view, err := a.caseFor(r.Context(), u, r.PathValue("id"), r.PathValue("case"))
+	if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			http.NotFound(w, r)
+		case errors.Is(err, impact.ErrUnverified):
+			http.Error(w, "invalid impact", 409)
+		default:
+			http.Error(w, "case unavailable", 503)
+		}
+		return
+	}
+	respond(w, 200, view)
+}
+func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseView, error) {
 	snap, err := a.ownedRun(ctx, u, id)
 	if err != nil || snap.Status != "done" {
-		http.NotFound(w, r)
-		return
+		return caseView{}, sql.ErrNoRows
 	}
 	m, err := impact.LoadManifest(ctx, a.db, id)
 	if err != nil || m.CandidateCommit != a.candidate.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
-		http.Error(w, "invalid impact", 409)
-		return
+		return caseView{}, impact.ErrUnverified
 	}
 	active, err := a.activeRun(ctx)
 	if err != nil {
-		http.Error(w, "impact unavailable", 503)
-		return
+		return caseView{}, errors.New("unavailable")
 	}
 	var cases []struct {
 		ID    string
 		Birth *string `json:"date_of_birth"`
 	}
 	if json.Unmarshal(a.cases, &cases) != nil {
-		http.Error(w, "case unavailable", 503)
-		return
+		return caseView{}, errors.New("unavailable")
 	}
 	for i, c := range m.Report.Comparison.Changes {
 		if c.ID != caseID {
 			continue
 		}
 		if i >= len(cases) || cases[i].ID != caseID {
-			http.Error(w, "case mismatch", 409)
-			return
+			return caseView{}, impact.ErrUnverified
 		}
 		view := caseView{RunID: id, Birth: cases[i].Birth}
 		if active == id {
 			view.Explanation, err = impact.Explain(ctx, a.db, id, caseID)
 			if err != nil {
-				http.Error(w, "case unavailable", 503)
-				return
+				return caseView{}, errors.New("unavailable")
 			}
 		} else {
 			old, e1 := policy.Parse(a.candidate.OldPolicy)
 			next, e2 := policy.Parse(a.candidate.NewPolicy)
 			if e1 != nil || e2 != nil {
-				http.Error(w, "evidence unavailable", 503)
-				return
+				return caseView{}, errors.New("unavailable")
 			}
 			view.ID, view.Group, view.Old, view.New = c.ID, c.Group, c.Old, c.New
 			view.OldEvidence, view.NewEvidence = old.Evidence, next.Evidence
 		}
-		respond(w, 200, view)
-		return
+		return view, nil
 	}
-	http.NotFound(w, r)
+	return caseView{}, sql.ErrNoRows
 }
 
 func (a *API) clearHold(w http.ResponseWriter, r *http.Request, u Reviewer) {
