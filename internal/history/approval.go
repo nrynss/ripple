@@ -150,7 +150,11 @@ func (a *Activator) Approve(ctx context.Context, r Reviewer, req ApprovalRequest
 	if err := a.prepare(ctx, r, req); err != nil {
 		return Approval{}, err
 	}
-	return a.resume(ctx, req.CandidateCommit)
+	result, err := a.resume(ctx, req.CandidateCommit)
+	if result.Status == "stale" {
+		return Approval{}, ErrStaleBase
+	}
+	return result, err
 }
 
 // Persist the human decision before any merge. An identical retry resumes

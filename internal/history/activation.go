@@ -20,8 +20,8 @@ func loadIntent(ctx context.Context, ops *sql.Tx, id string) (intent, error) {
 	return i, err
 }
 
-// Only the reviewed fast-forward is allowed. If the process stopped
-// after DoltLite committed, the exact candidate head proves completion.
+// Only fast-forward the exact reviewed base. If main moved, resume checks
+// for a prior successful merge before publishing or retiring the intent.
 func (a *Activator) merge(ctx context.Context, id string) error {
 	return a.locked(ctx, func(history, ops *sql.Tx) error {
 		i, err := loadIntent(ctx, ops, id)
@@ -31,18 +31,15 @@ func (a *Activator) merge(ctx context.Context, id string) error {
 		if i.Status != "intent" {
 			return nil
 		}
-		if err := a.verify(ctx, history, i); err != nil {
-			return err
-		}
 		main, err := head(ctx, history, "main")
 		if err != nil {
 			return err
 		}
-		if main == i.Candidate {
+		if main != i.Base {
 			return nil
 		}
-		if main != i.Base {
-			return ErrStaleBase
+		if err := a.verify(ctx, history, i); err != nil {
+			return err
 		}
 		var merged string
 		if err := history.QueryRowContext(ctx, "SELECT dolt_merge(?)", i.Branch).Scan(&merged); err != nil {
@@ -67,37 +64,47 @@ func (a *Activator) resume(ctx context.Context, id string) (Approval, error) {
 		if err != nil {
 			return err
 		}
-		if i.Status == "active" || i.Status == "superseded" {
+		if i.Status == "active" || i.Status == "superseded" || i.Status == "stale" {
 			result = i.Approval
 			return nil
 		}
 		if i.Status != "intent" && i.Status != "scheduled" {
 			return ErrPreview
 		}
-		if err := a.verify(ctx, history, i); err != nil {
-			return err
-		}
 		main, err := head(ctx, history, "main")
 		if err != nil {
 			return err
 		}
 		if main != i.Candidate {
-			// Another scheme can advance main while an approved amendment
-			// waits for its effective date. Require the reviewed snapshot
-			// in main's history and exactly that content for this scheme.
-			if i.Status != "scheduled" || i.MergedCommit != i.Candidate {
+			// Another scheme can advance main after the merge and before
+			// publication or while waiting for the effective date. Require
+			// both ancestry and unchanged content for the approved scheme.
+			if i.Status == "scheduled" && i.MergedCommit != i.Candidate {
 				return ErrStaleBase
 			}
 			var matches int
 			if err := history.QueryRowContext(ctx, `SELECT count(*) FROM policies p
 			 JOIN dolt_history_policies h ON p.scheme=h.scheme
 			 WHERE h.commit_hash=? AND p.scheme=? AND p.policy_json=h.policy_json
-			 AND p.fixtures_json=h.fixtures_json`, i.Candidate, i.Scheme).Scan(&matches); err != nil {
+			 AND p.fixtures_json=h.fixtures_json AND h.commit_hash IN (SELECT commit_hash FROM dolt_log)`, i.Candidate, i.Scheme).Scan(&matches); err != nil {
 				return err
 			}
 			if matches != 1 {
-				return ErrStaleBase
+				if i.Status != "intent" {
+					return ErrStaleBase
+				}
+				// The reviewed base moved without a usable merge. Persist a
+				// terminal audit record and leave the active pointer untouched.
+				if _, err := ops.ExecContext(ctx, "UPDATE approvals SET status='stale' WHERE id=?", i.ID); err != nil {
+					return err
+				}
+				i.Status = "stale"
+				result = i.Approval
+				return nil
 			}
+		}
+		if err := a.verify(ctx, history, i); err != nil {
+			return err
 		}
 		i.MergedCommit = i.Candidate
 		i.Status = "scheduled"

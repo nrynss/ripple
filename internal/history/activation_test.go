@@ -54,7 +54,14 @@ func prepareFixture(t *testing.T) *approvalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.req = ApprovalRequest{"run-one", c.Branch, base, c.CandidateCommit}
+	f.preview(t, "run-one", c)
+	return f
+}
+
+func (f *approvalFixture) preview(t *testing.T, runID string, c Candidate) {
+	t.Helper()
+	ctx := t.Context()
+	f.req = ApprovalRequest{runID, c.Branch, c.BaseCommit, c.CandidateCommit}
 	read := func(name string) []byte {
 		b, err := os.ReadFile("../../testdata/" + name)
 		if err != nil {
@@ -68,7 +75,7 @@ func prepareFixture(t *testing.T) *approvalFixture {
 	for name, data := range inputs {
 		digests[name] = documents.Digest(data)
 	}
-	run := impact.Workload{ID: f.req.RunID, BaseCommit: base, CandidateCommit: c.CandidateCommit, Evaluator: binary, Inputs: inputs, SHA256: digests}
+	run := impact.Workload{ID: f.req.RunID, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit, Evaluator: binary, Inputs: inputs, SHA256: digests}
 	runner := impact.Runner{DB: f.DB, Provider: &impact.ReplayProvider{}}
 	x, err := runner.Run(ctx, run, nil)
 	if err != nil {
@@ -93,7 +100,6 @@ func prepareFixture(t *testing.T) *approvalFixture {
 		}
 		return nil
 	}
-	return f
 }
 
 func (f *approvalFixture) assertActive(t *testing.T, want string) {
@@ -224,5 +230,48 @@ func TestRejectStaleOrUnauthenticatedApproval(t *testing.T) {
 	var n int
 	if err := f.DB.Reader().QueryRow("SELECT count(*) FROM approvals").Scan(&n); err != nil || n != 0 {
 		t.Fatal("rejected request wrote an approval")
+	}
+}
+
+func TestRecoverIntentAfterUnrelatedCommit(t *testing.T) {
+	for _, phase := range []string{"before-merge", "after-merge"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx := t.Context()
+			f := prepareFixture(t)
+			if err := f.prepare(ctx, f.reviewer, f.req); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "after-merge" {
+				if err := f.merge(ctx, f.req.CandidateCommit); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old, next, tests := historyFixture(t)
+			base, err := f.History.Seed(ctx, "other", old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := f.Reconcile(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if phase == "after-merge" {
+				f.assertActive(t, f.req.CandidateCommit)
+			} else {
+				f.assertActive(t, f.req.BaseCommit)
+				if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
+					t.Fatalf("retry stale approval: %v", err)
+				}
+			}
+			c, err := f.History.Propose(ctx, "other", base, next.Evidence["expansion"].SourceSHA256, next, tests)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.preview(t, "run-other", c)
+			if approval, err := f.Approve(ctx, f.reviewer, f.req); err != nil || approval.Status != "active" {
+				t.Fatalf("unrelated approval blocked: %+v %v", approval, err)
+			}
+		})
 	}
 }
