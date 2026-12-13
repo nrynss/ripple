@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -402,8 +403,46 @@ func TestPMJAYMatchesAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The PM-JAY answer key is not part of the embedded replay FS, so
-	// read it from the repository tree, as the e2e replay test does.
-	rawAnswers, err := os.ReadFile(filepath.Join("..", "..", "testdata", "cases", "answers.json"))
+	// read it from the repository tree. Resolve the root from this test
+	// file's location, not the working directory, so a compiled test
+	// binary run from any cwd still finds it.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate scheme_test.go for the repository root")
+	}
+	answersPath := filepath.Join(filepath.Dir(thisFile), "..", "..", "testdata", "cases", "answers.json")
+	if _, err := os.Stat(answersPath); err != nil {
+		// A -trimpath build records the module path instead of a
+		// filesystem path for this file, so the Caller-derived root
+		// does not exist. Fall back to walking up from the working
+		// and executable directories to the tree holding this test.
+		findRoot := func(start string) string {
+			dir, err := filepath.Abs(start)
+			if err != nil {
+				return ""
+			}
+			for {
+				if _, err := os.Stat(filepath.Join(dir, "internal", "scheme", "scheme_test.go")); err == nil {
+					return filepath.Join(dir, "testdata", "cases", "answers.json")
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					return ""
+				}
+				dir = parent
+			}
+		}
+		answersPath = findRoot(".")
+		if answersPath == "" {
+			if exe, err := os.Executable(); err == nil {
+				answersPath = findRoot(filepath.Dir(exe))
+			}
+		}
+		if answersPath == "" {
+			t.Fatal("cannot locate testdata/cases/answers.json from scheme_test.go")
+		}
+	}
+	rawAnswers, err := os.ReadFile(answersPath)
 	if err != nil {
 		t.Fatal(err)
 	}

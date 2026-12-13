@@ -80,7 +80,11 @@ to the drafting checks regardless of scheme.
    go test -run TestBothCountriesSameEvaluatorBinary ./tests/e2e -v
    ```
 
-   CI's generic `go test -race ./...` step already executes the
+   In the replay test the impact summary joins each ferry case by group
+   only (`impact.CaseRow` carries no verdicts); the full old/new/group
+   pinning for every ferry case is the staged-binary test, and the
+   second command above pins old/new for both 200-case registered
+   schemes. CI's generic `go test -race ./...` step already executes the
    extensibility tests; the standalone-evaluator step additionally stages
    PM-JAY and Ireland through the binary (see below). To stage any scheme's
    canonical inputs by hand, as CI does:

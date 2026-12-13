@@ -48,8 +48,11 @@ var fictionalPublished = time.Date(2026, 1, 1, 9, 0, 0, 0, time.FixedZone("IST",
 
 // fictionalAdapter is the test-only source adapter for the ferry scheme.
 // It reuses the supported PIB-shaped source format, so the monitor and
-// agent need no scheme-specific code.
-type fictionalAdapter struct{}
+// agent need no scheme-specific code. clock is nil in the replay path and
+// may be injected by the transport-gate unit test.
+type fictionalAdapter struct {
+	clock func() time.Time
+}
 
 func (fictionalAdapter) Source() monitor.Source { return monitor.PIB }
 
@@ -66,7 +69,7 @@ func (fictionalAdapter) Instructions(baseline policy.Policy, fields map[string]s
 	}
 }
 
-func (fictionalAdapter) Recording(files fs.FS) (scheme.Recording, error) {
+func (a fictionalAdapter) Recording(files fs.FS) (scheme.Recording, error) {
 	release, err := fs.ReadFile(files, fictionalDir+"/release.html")
 	if err != nil {
 		return scheme.Recording{}, err
@@ -87,6 +90,9 @@ func (fictionalAdapter) Recording(files fs.FS) (scheme.Recording, error) {
 		return scheme.Recording{}, err
 	}
 	clock := func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) }
+	if a.clock != nil {
+		clock = a.clock
+	}
 	transport := &fictionalTransport{
 		listingURL: monitor.PIB.Listing(), listing: listing,
 		documentURL: document, release: release, clock: clock,
@@ -407,6 +413,9 @@ func TestExtensibilityFictionalReplay(t *testing.T) {
 
 	// The impact summary joins every fictional case to its hand-labelled
 	// answer, including SYN-001, whose ferry verdicts differ from PM-JAY's.
+	// impact.CaseRow carries only the group per case, so this loop pins the
+	// group only; the full old/new/group pinning for every ferry case is in
+	// TestExtensibilityStagedBinary, plus the SYN-001 detail just below.
 	var summary extImpact
 	w.json(t, "GET", "/api/impact", "", "", 200, &summary)
 	if summary.RunID != run.RunID || len(summary.Cases) != len(answers) {
@@ -489,6 +498,25 @@ func TestExtensibilityRefusals(t *testing.T) {
 		files[path] = &fstest.MapFile{Data: bytes.Replace(files[path].Data, []byte(`"schema": 1`), []byte(`"schema": 2`), 1)}
 		if _, err := scheme.Load(files, path, fictionalAdapter{}); err == nil {
 			t.Fatal("loader accepted schema version 2")
+		} else if !strings.Contains(err.Error(), "schema must be 1") {
+			t.Fatalf("schema 2 refusal %q does not name the supported schema", err)
+		}
+	})
+
+	t.Run("mutated ferry suite digest", func(t *testing.T) {
+		// One check DOB moved by a day: every field stays valid for the
+		// ferry scheme, so only the pinned suite digest can refuse it.
+		files := fictionalFiles(t)
+		suitePath := fictionalDir + "/tests.json"
+		mutated := bytes.Replace(files[suitePath].Data, []byte(`"date_of_birth": "2010-05-01"`), []byte(`"date_of_birth": "2010-05-02"`), 1)
+		if bytes.Equal(mutated, files[suitePath].Data) {
+			t.Fatal("suite mutation did not change the ferry suite")
+		}
+		files[suitePath] = &fstest.MapFile{Data: mutated}
+		if _, err := scheme.Load(files, fictionalManifest, fictionalAdapter{}); err == nil {
+			t.Fatal("loader accepted a ferry suite that is not the reviewed suite")
+		} else if !strings.Contains(err.Error(), "not the reviewed suite") {
+			t.Fatalf("mutated ferry suite refusal %q is not the digest check", err)
 		}
 	})
 
@@ -509,8 +537,8 @@ func TestExtensibilityRefusals(t *testing.T) {
 
 		ferryRun := w.preview(t, "ferry-preview")
 		ferryCandidate := w.review(t).Candidate
-		if status := approveFerry(t, w, ferryRun.RunID, ferryCandidate); status != "active" {
-			t.Fatalf("ferry approval status %q", status)
+		if state := w.review(t); state.Status != "pending" {
+			t.Fatalf("ferry candidate status %q, want pending", state.Status)
 		}
 
 		w.switchTo(t, scheme.PMJAY)
@@ -518,21 +546,117 @@ func TestExtensibilityRefusals(t *testing.T) {
 		pmjayCandidate := w.review(t).Candidate
 
 		w.switchTo(t, "ferry")
-		// An approval built from PM-JAY's candidate commits is refused
-		// under the ferry run, and with PM-JAY's own run ID alike.
-		for _, runID := range []string{ferryRun.RunID, pmjayRun.RunID} {
+		pmjayBody := func(runID string) string {
 			body, err := json.Marshal(history.ApprovalRequest{
 				RunID: runID, Branch: pmjayCandidate.Branch,
 				BaseCommit: pmjayCandidate.BaseCommit, CandidateCommit: pmjayCandidate.CandidateCommit,
 			})
 			check(t, err)
-			w.do(t, "POST", "/api/approve", "accept-"+runID, string(body), 409)
+			return string(body)
+		}
+		// Pending state: an approval carrying PM-JAY's commits is refused
+		// before any correct ferry approval exists, so the 409 cannot be
+		// the stale gate for an already-active candidate. The ferry run ID
+		// is the latest owned run, so that attempt isolates the
+		// candidate/commit mismatch; PM-JAY's own run ID is refused alike.
+		for _, runID := range []string{ferryRun.RunID, pmjayRun.RunID} {
+			w.do(t, "POST", "/api/approve", "pending-mismatch-"+runID, pmjayBody(runID), 409)
+		}
+		if state := w.review(t); state.Status != "pending" || state.Candidate.CandidateCommit != ferryCandidate.CandidateCommit {
+			t.Fatalf("ferry pending state changed by mismatched approval %+v", state)
+		}
+		var approvals int
+		check(t, w.db.Reader().QueryRowContext(t.Context(), `SELECT count(*) FROM approvals WHERE id=?`, ferryCandidate.CandidateCommit).Scan(&approvals))
+		if approvals != 0 {
+			t.Fatalf("mismatched approval wrote %d approval rows for the ferry candidate", approvals)
+		}
+
+		if status := approveFerry(t, w, ferryRun.RunID, ferryCandidate); status != "active" {
+			t.Fatalf("ferry approval status %q", status)
+		}
+
+		// Active state: PM-JAY's commits are still refused under either
+		// run ID, and the active ferry candidate is unchanged.
+		for _, runID := range []string{ferryRun.RunID, pmjayRun.RunID} {
+			w.do(t, "POST", "/api/approve", "accept-"+runID, pmjayBody(runID), 409)
 		}
 		state := w.review(t)
 		if state.Status != "active" || state.Candidate.CandidateCommit != ferryCandidate.CandidateCommit {
 			t.Fatalf("ferry active state changed by mismatched approval %+v", state)
 		}
 	})
+}
+
+// TestExtensibilityFictionalTransportGate exercises the ferry transport's
+// pre-publication gate directly. It mirrors monitor.PMJAYReplay
+// (internal/monitor/pib.go): before the published instant the replay
+// answers the listing with 204 NoContent, which monitor's fetch treats as
+// an empty Historical listing (internal/monitor/monitor.go,
+// StatusNoContent for the listing URL in Historical mode). At or after
+// the instant the recorded listing is served; the release URL always
+// serves its bytes.
+func TestExtensibilityFictionalTransportGate(t *testing.T) {
+	files := fictionalFiles(t)
+	listing, err := fs.ReadFile(files, fictionalDir+"/listing.html")
+	check(t, err)
+	release, err := fs.ReadFile(files, fictionalDir+"/release.html")
+	check(t, err)
+	documentURL, err := monitor.PIB.DocumentURL(fictionalReleaseID)
+	check(t, err)
+
+	roundTrip := func(url string, at time.Time) (*http.Response, error) {
+		recording, err := (fictionalAdapter{clock: func() time.Time { return at }}).Recording(files)
+		check(t, err)
+		if recording.Transport == nil {
+			t.Fatal("ferry recording has no transport")
+		}
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		check(t, err)
+		return recording.Transport.RoundTrip(req)
+	}
+	readBody := func(res *http.Response) []byte {
+		t.Helper()
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		check(t, err)
+		return data
+	}
+
+	before := fictionalPublished.Add(-time.Second)
+	res, err := roundTrip(monitor.PIB.Listing(), before)
+	check(t, err)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("listing before publication got %d, want 204 NoContent", res.StatusCode)
+	}
+	if data := readBody(res); len(data) != 0 {
+		t.Fatalf("listing before publication body %q, want empty", data)
+	}
+
+	for _, at := range []time.Time{fictionalPublished, fictionalPublished.Add(time.Hour)} {
+		res, err := roundTrip(monitor.PIB.Listing(), at)
+		check(t, err)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("listing at %s got %d, want 200", at, res.StatusCode)
+		}
+		if data := readBody(res); !bytes.Equal(data, listing) {
+			t.Fatalf("listing at %s body is not the recorded listing", at)
+		}
+	}
+
+	for _, at := range []time.Time{before, fictionalPublished} {
+		res, err := roundTrip(documentURL, at)
+		check(t, err)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("release at %s got %d, want 200", at, res.StatusCode)
+		}
+		if data := readBody(res); !bytes.Equal(data, release) {
+			t.Fatalf("release at %s body is not the recorded release", at)
+		}
+	}
+
+	if _, err := roundTrip("https://example.invalid/unknown", fictionalPublished); err == nil {
+		t.Fatal("transport served an unknown URL")
+	}
 }
 
 func buildEvaluator(t *testing.T, dir string) string {
@@ -548,7 +672,9 @@ func buildEvaluator(t *testing.T, dir string) string {
 
 // The same standalone evaluator binary that runs PM-JAY and Ireland in
 // TestBothCountriesSameEvaluatorBinary runs the fictional bundle staged
-// from its loaded data files, with no scheme-specific code.
+// from its loaded data files, with no scheme-specific code. Unlike the
+// replay test's group-only CaseRow join, the loop below pins old verdict,
+// new verdict and group for every ferry case.
 func TestExtensibilityStagedBinary(t *testing.T) {
 	root := t.TempDir()
 	binary := buildEvaluator(t, root)
