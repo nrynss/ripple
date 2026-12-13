@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nrynss/keel/sandbox/sandcovery"
+	"github.com/nrynss/ripple/internal/history"
 )
 
 // armedTransport wraps a revisable fixture: it counts PIB requests and,
@@ -212,6 +214,49 @@ func TestFreezeBlocksMonitorRecordUntilRelease(t *testing.T) {
 	releaseAgain()
 	if _, err := st.monitor.Refresh(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Exercise the actual approval handler. The first Inputs call runs after
+// the freshness check but before the intent is inserted. Probe the monitor
+// lock directly so SQLite writer serialization cannot mask a missing freeze.
+func TestApprovalHoldsRevisionFreezeBeforeIntent(t *testing.T) {
+	relaxLiveLimits(t)
+	o := &revisable{text: quote, other: "An unrelated release about trade and ports."}
+	a, s := openAtomicApproval(t, t.TempDir(), &armedTransport{inner: o, fetched: make(chan struct{})})
+	draftRevisable(t, s, "one")
+	before := reviewOf(t, s, "/api/review")
+	run := startRun(t, s, "run")
+	awaitRun(t, s, run.RunID)
+
+	st := a.active()
+	activator := st.amendment.Load().activator
+	inputs := activator.Inputs
+	var once sync.Once
+	acquired := make(chan struct{})
+	activator.Inputs = func(ctx context.Context) (history.Pins, error) {
+		once.Do(func() {
+			started := make(chan struct{})
+			go func() {
+				close(started)
+				release := st.monitor.FreezeRevisions()
+				release()
+				close(acquired)
+			}()
+			<-started
+			select {
+			case <-acquired:
+				t.Error("another freeze entered while approval was preparing the intent")
+			case <-time.After(150 * time.Millisecond):
+			}
+		})
+		return inputs(ctx)
+	}
+	request(t, s, "alice", "POST", "/api/approve", "approve", approveBody(t, before, run.RunID), 200)
+	select {
+	case <-acquired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("competing freeze never acquired after approval")
 	}
 }
 

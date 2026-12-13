@@ -89,6 +89,23 @@ test('a revised release warns before approval and blocks the button', async ({ p
   await expect(page.getByRole('heading', { name: 'Amendment inbox' })).toBeVisible()
 })
 
+test('a later revision remains visible beside an active approval', async ({ page }) => {
+  await page.route('**/api/review', r => r.fulfill({ json: { ...review, status: 'active', revision } }))
+  await page.goto('/#review')
+  const alert = page.locator('#revision-warning')
+  await expect(alert).toContainText('Monitor found a revision to release 2069177 after approval')
+  await expect(alert).toContainText('approved amendment remains active')
+  await expect(alert).toContainText('13 December 2026, 01:00 UTC')
+  await expect(alert).toContainText('13 December 2026, 05:00 UTC')
+  await expect(alert).toContainText(revision.cited_text_sha256)
+  await expect(alert).toContainText(revision.latest_text_sha256)
+  await expect(alert.getByRole('link', { name: /Inspect the revised release/ })).toHaveAttribute('href', revision.url)
+  await expect(alert.getByRole('link', { name: 'Inspect in inbox' })).toHaveAttribute('href', '#inbox')
+  await expect(alert.getByRole('link', { name: /Redraft/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Approve amendment' })).toHaveCount(0)
+  await expect(page.getByText(/Amendment approved/)).toBeVisible()
+})
+
 test('an unrevised release shows no warning and approval stays available', async ({ page }) => {
   await page.route('**/api/review', r => r.fulfill({ json: review }))
   await page.route('**/snapshot', r => r.fulfill({ json: done }))
