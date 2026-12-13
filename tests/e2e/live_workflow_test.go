@@ -563,6 +563,8 @@ func TestLiveWorkflow(t *testing.T) {
 	if _, err := activator.Approve(ctx, reviewer, staleReq); err == nil {
 		t.Fatal("live-workflow [stale-approval]: stale approval was accepted")
 	} else {
+		lwAssert(t, "stale-approval", errors.Is(err, impact.ErrUnverified),
+			"stale approval refused for %v, want ErrUnverified (no matching verified manifest)", err)
 		t.Logf("live-workflow stale approval refused: %v", err)
 	}
 	activeAfterStale, _ := activator.Active(ctx, sch.ID)
@@ -613,9 +615,13 @@ func TestLiveWorkflow(t *testing.T) {
 	explNew, err := impact.Explain(ctx, opsDB, run1ID, newlyID)
 	lwCheck(t, "case-review", err)
 	lwAssert(t, "case-review", explNew.Group == policy.NewlyEligible && explNew.Held, "newly eligible case is not held")
+	lwAssert(t, "case-review", explNew.HoldReason == "Previous exclusion requires review under the expansion",
+		"newly eligible hold reason %q", explNew.HoldReason)
 	explUnclear, err := impact.Explain(ctx, opsDB, run1ID, unclearID)
 	lwCheck(t, "case-review", err)
 	lwAssert(t, "case-review", explUnclear.Group == policy.Unclear && explUnclear.Held, "unclear case is not held")
+	lwAssert(t, "case-review", explUnclear.HoldReason == "Missing facts require a human decision",
+		"unclear hold reason %q", explUnclear.HoldReason)
 	newJSON, err := json.Marshal(explNew)
 	lwCheck(t, "case-review", err)
 	unclearJSON, err := json.Marshal(explUnclear)
@@ -631,8 +637,8 @@ func TestLiveWorkflow(t *testing.T) {
 		Detail: map[string]any{
 			"cases": len(summary.Cases), "holds": holds,
 			"hold_reasons": map[string]string{
-				"newly_eligible": "Previous exclusion requires review under the expansion",
-				"unclear":        "Missing facts require a human decision",
+				"newly_eligible": explNew.HoldReason,
+				"unclear":        explUnclear.HoldReason,
 			},
 		},
 	})
@@ -742,6 +748,7 @@ func TestLiveWorkflow(t *testing.T) {
 	last, err := pollMon.LastCheck(ctx)
 	lwCheck(t, "live-polling", err)
 	lwAssert(t, "live-polling", last != nil && !last.SucceededAt.IsZero(), "listing was not read")
+	lwAssert(t, "live-polling", last.Outcome == monitor.OK, "listing outcome %q, want ok", last.Outcome)
 	var listingDigest string
 	err = pollDB.Reader().QueryRowContext(ctx,
 		`SELECT document_sha256 FROM monitor_state WHERE source_url LIKE 'Live %' AND document_sha256<>'' ORDER BY rowid DESC LIMIT 1`).Scan(&listingDigest)

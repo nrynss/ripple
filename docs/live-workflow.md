@@ -123,7 +123,8 @@ from the archive.
 ### Live polling (separate track)
 
 At 12:56:50 UTC a fresh live monitor read the PIB listing: outcome `ok`,
-16 listed, 1 found (one release read), 15 remaining, none failed. Listing
+16 listed, 1 found (first release read under a `Releases: 1` bound),
+15 remaining, none failed. Listing
 SHA-256 `fc88a5768fa73036e01a9757f9ec7b5cb2f3bd8c09b73d0ff235184114c8c48a`.
 This says nothing about the historical excerpt above; the tracks share no
 store.
@@ -156,4 +157,7 @@ this record: per-stage input/output digests, counts, short sandbox IDs and
 provider call metadata. It holds no keys, prompts, replies, case data beyond
 synthetic counts, or full sandbox IDs. Model replies vary between runs, so
 the candidate policy digest and results digest can differ from the ones
-above; the two sandbox runs within one trace must still agree.
+above; the two sandbox runs within one trace must still agree. The results
+digest also differs from the 12 December [Sandcovery
+record](sandbox-evidence.md) because the evaluator now pins `scheme.json`
+and the candidate's canonical committed bytes.
