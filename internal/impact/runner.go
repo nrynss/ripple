@@ -19,6 +19,9 @@ import (
 
 const EvaluatorFile = "ripple-eval"
 
+// The provider destroys a sandbox at this age, even if Ripple is gone.
+const sandboxTTL = 3 * time.Minute
+
 var ErrRunExists = errors.New("impact: run already recorded, inspect its status")
 
 type Runner struct {
@@ -27,7 +30,7 @@ type Runner struct {
 }
 
 func NewSandcovery(db *sqlite.DB, cfg sandcovery.Config) (*Runner, error) {
-	provider, err := sandcovery.New(cfg)
+	provider, err := NewSandcoveryProvider(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +85,8 @@ func (w Workload) prepare() (sandbox.Request, evalrun.Report, error) {
 	return req, offline, err
 }
 
-// Run reserves the run ID before any allocation. An ambiguous failure must
-// be reconciled by an operator, never retried by issuing the same run again.
+// Run reserves the run ID before any allocation. An ambiguous failure is never
+// retried. It blocks later runs until Reconcile accounts for its sandbox.
 // Keel joins cleanup failures into err. Always inspect Execution.CleanupErr
 // separately. Only fixed stage names may go to a public progress stream.
 func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Execution, error) {
@@ -100,7 +103,7 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	}
 	var running sync.Once
 	runner, err := sandbox.NewRunner(sandbox.Config{
-		Provider: r.Provider, Timeout: 2 * time.Minute, CleanupTimeout: 20 * time.Second, TTL: 3 * time.Minute,
+		Provider: r.Provider, Timeout: 2 * time.Minute, CleanupTimeout: 20 * time.Second, TTL: sandboxTTL,
 		MaxInputBytes: evalrun.MaxBytes, MaxOutputBytes: 64 << 10, MaxArtifactBytes: evalrun.MaxBytes,
 		OnID: func(ctx context.Context, id string) error {
 			if strings.TrimSpace(id) == "" {
@@ -142,12 +145,7 @@ func (r *Runner) Run(ctx context.Context, w Workload, progress func(string)) (Ex
 	case raw.ExitCode == 0:
 		err = errors.Join(err, errors.New("impact: missing results"))
 	}
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	// Create may return a known ID alongside an error without invoking OnID.
-	saveErr := r.update(finish, `UPDATE runs SET sandbox_id=NULLIF(?,''), status=?, cleanup_status=?,
- output_sha256=NULLIF(?,''), finished_at=? WHERE id=? AND status IN ('allocating','running')`,
-		raw.ID, result.Status, cleanup, digest, time.Now().UTC().Format(time.RFC3339Nano), w.ID)
+	saveErr := r.finish(context.WithoutCancel(ctx), w.ID, ending{raw.ID, result.Status, cleanup, digest, stamp(time.Now())})
 	if saveErr == nil && result.Status == "collected" {
 		progress("collected")
 	}
@@ -164,7 +162,7 @@ func (r *Runner) update(ctx context.Context, query string, args ...any) error {
 		return err
 	}
 	if n != 1 {
-		return errors.New("impact: run no longer active")
+		return errInactive
 	}
 	return nil
 }

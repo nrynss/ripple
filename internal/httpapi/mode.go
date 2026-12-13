@@ -32,6 +32,8 @@ type Live struct {
 	Sandcovery     sandcovery.Config
 	// Transport carries monitor, model and registry requests. Nil uses net/http.
 	Transport http.RoundTripper
+	// PollEvery schedules source checks. Zero leaves only manual ones.
+	PollEvery time.Duration
 }
 
 // Gap names a capability the workspace cannot offer and the reason. Reasons
@@ -97,7 +99,7 @@ func (a *API) lacks(capability, reason string) {
 // no sandbox. A missing setting leaves that capability unavailable.
 func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	var err error
-	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport})
+	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport, Limits: liveLimits})
 	if err != nil {
 		return err
 	}
@@ -109,7 +111,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	}
 	if strings.TrimSpace(c.Sandcovery.APIKey) == "" {
 		var pending int
-		if err := a.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE cleanup_status='pending'`).Scan(&pending); err != nil {
+		if err := a.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE cleanup_status IN ('pending','unknown')`).Scan(&pending); err != nil {
 			return err
 		}
 		reason := "SANDCOVERY_API_KEY is not configured"
@@ -117,7 +119,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 			reason += ", and an earlier sandbox could not be confirmed as removed"
 		}
 		a.lacks("sandbox", reason)
-	} else if provider, err := sandcovery.New(c.Sandcovery); err != nil {
+	} else if provider, err := impact.NewSandcoveryProvider(c.Sandcovery); err != nil {
 		a.lacks("sandbox", "Sandcovery settings are invalid")
 	} else {
 		a.sandbox = provider
@@ -131,34 +133,85 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 // How long startup waits for earlier sandboxes before serving without one.
 const recoveryWait = 2 * time.Second
 
-// recoverSandbox offers the live provider only once every earlier sandbox with
-// a known ID is confirmed removed. A slow provider must not delay startup, so
-// recovery continues in the background with the sandbox unavailable.
+// How often an unaccounted sandbox is checked again.
+var recoveryRetry = 30 * time.Second
+
+const unconfirmedSandbox = "an earlier sandbox could not be confirmed as removed"
+
+// recoverSandbox offers the live provider only while every earlier sandbox is
+// accounted for. A slow provider must not delay startup, so the checks go on
+// in the background until Close, with the sandbox unavailable meanwhile.
 func (a *API) recoverSandbox(ctx context.Context) {
 	if a.sandbox == nil {
 		return
 	}
 	a.setSandboxGap("checking that earlier sandboxes were removed")
 	ctx, a.stopRecovery = context.WithCancel(ctx)
-	done := make(chan struct{})
+	a.recheck = make(chan struct{}, 1)
+	checked := make(chan struct{})
+	runner := &impact.Runner{DB: a.db, Provider: a.sandbox}
 	a.records.active.Add(1)
 	go func() {
 		defer a.records.active.Done()
-		defer close(done)
-		err := (&impact.Runner{DB: a.db, Provider: a.sandbox}).Recover(ctx)
-		if err != nil {
-			a.setSandboxGap("an earlier sandbox could not be confirmed as removed")
-			return
+		// Until this first succeeds no run can start, so unfinished records
+		// all belong to an earlier process.
+		check, first := runner.Recover, true
+		for ctx.Err() == nil {
+			var retry <-chan time.Time
+			if err := check(ctx); err != nil {
+				a.withdrawSandbox()
+				retry = time.After(recoveryRetry)
+			} else {
+				check = runner.Reconcile
+				// Offer the provider before clearing the reason it was missing.
+				a.mu.Lock()
+				a.runner.Provider = a.sandbox
+				a.mu.Unlock()
+				a.setSandboxGap("")
+			}
+			if first {
+				close(checked)
+				first = false
+			}
+			select {
+			case <-ctx.Done():
+			case <-retry:
+			case <-a.recheck:
+			}
 		}
-		// Offer the provider before clearing the reason it was missing.
-		a.mu.Lock()
-		a.runner.Provider = a.sandbox
-		a.mu.Unlock()
-		a.setSandboxGap("")
+		if first {
+			close(checked)
+		}
 	}()
 	select {
-	case <-done:
+	case <-checked:
 	case <-time.After(recoveryWait):
+	}
+}
+
+func (a *API) withdrawSandbox() {
+	a.mu.Lock()
+	a.runner.Provider = nil
+	a.mu.Unlock()
+	a.setSandboxGap(unconfirmedSandbox)
+}
+
+// settleSandbox follows a failed run. If its sandbox may still exist, nothing
+// new is offered until the background check accounts for it. The run store
+// refuses new runs in that state too, so a late call here cannot admit one.
+func (a *API) settleSandbox(runner *impact.Runner) {
+	if a.recheck == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if open, err := runner.Unresolved(ctx); err == nil && !open {
+		return
+	}
+	a.withdrawSandbox()
+	select {
+	case a.recheck <- struct{}{}:
+	default:
 	}
 }
 

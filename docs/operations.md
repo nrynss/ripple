@@ -11,7 +11,7 @@ job progress, in run manifests and in every [assistant result](mcp.md#tool-contr
 
 | | `replay` | `live` |
 |---|---|---|
-| Source | The archived PM-JAY release | Official PIB releases, when a client calls `check_for_updates` or `POST /api/monitor`. The screens have no control for this. |
+| Source | The archived PM-JAY release | Official PIB releases, on a [schedule](#check-the-official-source) or on request |
 | Extraction | Recorded replies | SubQ Savant, with `OPENCODE_API_KEY` |
 | Sandbox | The linked evaluator, in process | Sandcovery, with `SANDCOVERY_API_KEY` |
 | Translation | A local fixture | Manual queue until a provider is approved |
@@ -65,10 +65,64 @@ RIPPLE_MODE=live python3 scripts/credentials.py run \
 ```
 
 Live waits up to two seconds for Sandcovery to confirm that earlier sandboxes
-were removed, then starts and keeps checking. The sandbox stays unavailable until
-that succeeds. If the check fails, restore the connection and restart. It covers
-only sandboxes whose ID was recorded. If the reply to a create request was lost,
-check Sandcovery yourself.
+were removed, then starts and keeps checking.
+
+## When a sandbox is unaccounted for
+
+The live sandbox is unavailable while any earlier run may have left one behind.
+This applies at startup and to a run that fails while the service is up. Ripple
+checks again every 30 seconds and offers the sandbox once the check passes, so
+no restart is needed. It never repeats the create or the execution.
+
+| What happened | What clears it |
+|---|---|
+| Cleanup failed, and the sandbox ID is recorded | Sandcovery reports the sandbox gone, or accepts another destroy |
+| The create failed or its reply was lost, so there is no ID | Four minutes have passed, and Sandcovery lists no running sandbox for this key created since the day before the run |
+
+Four minutes is the three-minute lifetime plus one for teardown and clock
+differences. Sandcovery [enforces the lifetime](sandbox-evidence.md#lost-create-reply)
+even when the client never learned the ID. A create that Sandcovery refused
+outright, for example for lack of credit, waits the same four minutes. If the
+operations database cannot save how a run ended, new runs wait until it can.
+
+Before changing the Sandcovery key, wait until no run is active and the sandbox is
+available. Another key cannot see an earlier sandbox, so it would look removed.
+
+Ripple does not destroy a listed sandbox that it cannot identify, because another
+program may own it. Give each workspace its own Sandcovery key, or such a sandbox
+keeps Ripple's unavailable until it ends. If the sandbox stays unavailable for
+longer than five minutes, check the connection and the key, then look for a
+running sandbox in the Sandcovery dashboard.
+
+## Check the official source
+
+Live reads today's PIB listing at startup and every 30 minutes. Set
+`RIPPLE_POLL_INTERVAL` to a duration from `10m` to `2h`, or to `0` for manual
+checks only. The live inbox shows the last check, its result and recent releases,
+with a **Check now** button. Replay has no schedule and never contacts PIB.
+
+The schedule, the inbox and assistants share these [limits](../internal/httpapi/monitoring.go):
+
+- One check at a time, and at least one minute between checks, including after a restart. `POST /api/monitor` returns 429 with `Retry-After` if it comes too soon.
+- 60 seconds per check, which stops early on shutdown.
+- 20 releases per check, one second apart. The rest wait for later checks, for up to three days after they leave the listing. Releases already read are read again after six hours while they stay on the listing. A revision made after that is not noticed.
+
+[Reading one release](#draft-a-live-amendment) for an amendment does not count towards
+these limits. It is a single page that a reviewer asked for. It waits for a running check, and
+for three seconds after the last such read.
+
+If PIB answers 429, the check stops and Ripple sends nothing more for 10 minutes,
+including single releases. A restart ends that wait. If Ripple cannot store a page or result,
+the inbox says the check failed and the service log has the reason. On a completely full
+disk the inbox may keep an older status, so read the log if its time stops changing. A release that cannot be fetched is retried
+for the same period, and one that cannot be understood is marked for manual reading. PIB lists only the
+current day in India, so an empty listing overnight is normal. A release published
+after the last check before midnight there can be missed.
+
+See the [live results](monitoring.md) of 13 December 2026.
+
+Every distinct page is kept in the documents directory. PIB pages differ on each
+request, so expect about 0.2 MB per read and watch the disk.
 
 ## The packaged replay
 
@@ -173,11 +227,12 @@ create`, copy the snapshot back with `docker compose cp -a` into
 instance on its volume. Check the saved run, diff, source digest and holds.
 Do not point an older binary at a database migrated by a newer release.
 
-A run counts only for the evaluator and scheme manifest it used. After upgrading
-from a release without [scheme manifests](schemes.md), run a new preview before
-approving. A workspace whose amendment was already approved does not open with a
-different evaluator or manifest, and reports `no matching verified manifest`.
-Keep the earlier image for it, or start a new workspace.
+Before upgrading a workspace without scheme manifests, follow the
+[upgrade procedure](schemes.md#upgrade-a-workspace-created-before-scheme-manifests).
+Finish scheduled or interrupted activations on the original release. Verified
+active PM-JAY approvals can reopen with their original evidence and clearances.
+Run a fresh preview before approving an unapproved amendment. If verification
+fails, restore the matching backup and image.
 
 To roll back, stop the failed deployment, restore the matching pre-upgrade
 snapshot to a fresh volume, verify the previous digest and repeat the drill
@@ -193,8 +248,9 @@ Keep this deployment in replay. Live probes require separate account approval,
 provider eligibility, quota and cost checks. Do not add live keys to this
 Compose file. The [runner](../internal/impact/runner.go) bounds execution to
 two minutes, sandbox lifetime to three minutes, cleanup to 20 seconds, each
-input and artifact to 8 MiB and output to 64 KiB. Reconcile uncertain resource
-IDs before retrying. Never repeat an ambiguous allocation. Review training
+input and artifact to 8 MiB and output to 64 KiB. It refuses a new run while an
+[earlier sandbox is unaccounted for](#when-a-sandbox-is-unaccounted-for). Never
+repeat an ambiguous allocation. Review training
 settings and disable overages before enabling any eligible inference client.
 Use only the archived public evidence and synthetic fixtures.
 

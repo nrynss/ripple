@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test'
 
 const routes = ['inbox', 'review', 'impact', 'outreach']
 
+// The live inbox also shows the source status. monitor.spec.ts tests it.
+test.beforeEach(({ page }) => page.route('**/api/monitor', r => r.fulfill({ json: { mode:'live', every_seconds:0, last_check:null, documents:[] } })))
+
 test('live shows its gaps and no replay content on every screen', async ({ page }) => {
   await page.setViewportSize({ width:320, height:780 })
   await page.route('**/api/workspace', r => r.fulfill({ json: { mode:'live', amendment:false, unavailable:[

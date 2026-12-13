@@ -172,7 +172,7 @@ func TestRecoveryDoesNotRepeatExecution(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for id, cleanup := range map[string]string{"run": "destroyed", "lost": "unknown"} {
+	for id, cleanup := range map[string]string{"run": "destroyed", "lost": "expired"} {
 		var got, status string
 		if err := db.Reader().QueryRow("SELECT status,cleanup_status FROM runs WHERE id=?", id).Scan(&status, &got); err != nil || status != "unknown" || got != cleanup {
 			t.Fatalf("recovery %s %s/%s: %v", id, status, got, err)

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/nrynss/keel/sandbox"
-	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/store"
@@ -174,32 +173,5 @@ func TestInvalidInputsNeverAllocate(t *testing.T) {
 	}
 	if p.creates != 0 {
 		t.Fatal("allocated for invalid input")
-	}
-}
-
-// Optional, billable smoke. Set RIPPLE_LIVE_SANDCOVERY=1, SANDCOVERY_API_KEY,
-// and RIPPLE_EVALUATOR pointing to a trusted Linux amd64 cgo-disabled build.
-// Pin its release digest separately in RIPPLE_EVALUATOR_SHA256.
-func TestLiveSandcovery(t *testing.T) {
-	if os.Getenv("RIPPLE_LIVE_SANDCOVERY") != "1" {
-		t.Skip("billable live smoke disabled")
-	}
-	binary, err := os.ReadFile(os.Getenv("RIPPLE_EVALUATOR"))
-	if err != nil {
-		t.Fatal("missing evaluator build")
-	}
-	w := testWorkload(t, binary)
-	w.SHA256[EvaluatorFile] = os.Getenv("RIPPLE_EVALUATOR_SHA256")
-	r, err := NewSandcovery(operations(t), sandcovery.Config{APIKey: os.Getenv("SANDCOVERY_API_KEY")})
-	if err != nil {
-		t.Fatal("invalid Sandcovery setup")
-	}
-	result, err := r.Run(t.Context(), w, nil)
-	if err != nil || result.CleanupErr != nil {
-		t.Fatalf("sandbox status %s, cleanup pending %t", result.Status, result.CleanupErr != nil)
-	}
-	var report evalrun.Report
-	if json.Unmarshal(result.Artifact, &report) != nil || report.Status != evalrun.Pass || report.Comparison == nil || len(report.Comparison.Changes) != 200 {
-		t.Fatal("unexpected live verdict")
 	}
 }

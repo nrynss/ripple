@@ -80,11 +80,12 @@ func TestOpenServerModes(t *testing.T) {
 	if err := os.WriteFile(evaluator, []byte("offline-fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	poll := "0" // tests never contact the official site
 	open := func(mode, data string) (int, error) {
 		env := map[string]string{"RIPPLE_MODE": mode, "RIPPLE_DATA_DIR": data, "RIPPLE_EVALUATOR": evaluator,
 			"RIPPLE_TENANT": "tenant", "RIPPLE_REVIEWERS": `{"alice":"synthetic-test-only"}`,
 			// Replay must start without passing on keys found in the environment.
-			"OPENCODE_API_KEY": "model-test"}
+			"OPENCODE_API_KEY": "model-test", "RIPPLE_POLL_INTERVAL": poll}
 		srv, closeServer, err := OpenServer(t.Context(), FromEnv(func(k string) string { return env[k] }))
 		if err != nil {
 			return 0, err
@@ -97,6 +98,12 @@ func TestOpenServerModes(t *testing.T) {
 	if _, err := open("", filepath.Join(dir, "unset")); err == nil {
 		t.Fatal("started a workspace without a mode")
 	}
+	for _, poll = range []string{"1m", "3h", "-1h", "often"} {
+		if _, err := open("live", filepath.Join(dir, "unset")); err == nil {
+			t.Fatal("accepted poll interval", poll)
+		}
+	}
+	poll = "0"
 	for _, mode := range []string{"replay", "live"} {
 		data := filepath.Join(dir, mode)
 		if err := os.Mkdir(data, 0700); err != nil {

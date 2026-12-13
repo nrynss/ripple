@@ -24,7 +24,6 @@ import (
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/httpapi"
 	"github.com/nrynss/ripple/internal/impact"
-	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/internal/policy"
 	"github.com/nrynss/ripple/internal/scheme"
@@ -132,9 +131,13 @@ func (w workspace) tool(name string, args map[string]string, dst any) {
 }
 
 func (w workspace) preview() history.ApprovalRequest {
-	var docs []monitor.Document
-	check(w.T, json.Unmarshal(w.request("/api/monitor", "refresh", nil, 200), &docs))
-	if len(docs) != 1 || docs[0].Mode != monitor.Historical {
+	var source struct {
+		Mode      string
+		Documents []struct{ SHA256 string }
+	}
+	check(w.T, json.Unmarshal(w.request("/api/monitor", "refresh", nil, 200), &source))
+	docs := source.Documents
+	if len(docs) != 1 || source.Mode != httpapi.ModeReplay {
 		w.Fatal("expected one replay document")
 	}
 	var c history.Candidate

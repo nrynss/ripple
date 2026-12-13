@@ -51,6 +51,7 @@ type API struct {
 	gaps           []Gap
 	sandbox        sandbox.Provider
 	stopRecovery   context.CancelFunc
+	recheck        chan struct{}
 	extractor      agent.Client
 	archive        documents.Archive
 	extraction     context.Context
@@ -62,6 +63,7 @@ type API struct {
 	db             *sqlite.DB
 	history        *history.Store
 	monitor        *monitor.Monitor
+	watch          watcher
 	amendment      atomic.Pointer[amendment]
 	evaluator      []byte
 	scheme         scheme.Scheme
@@ -84,7 +86,7 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if c.Mode != ModeReplay && c.Mode != ModeLive {
 		return nil, errors.New("mode must be replay or live")
 	}
-	if c.Mode == ModeReplay && (c.Live.OpenCodeAPIKey != "" || c.Live.Sandcovery.APIKey != "" || c.Live.Transport != nil) {
+	if c.Mode == ModeReplay && (c.Live.OpenCodeAPIKey != "" || c.Live.Sandcovery.APIKey != "" || c.Live.Transport != nil || c.Live.PollEvery != 0) {
 		return nil, errors.New("replay mode takes no provider settings")
 	}
 	for id, secret := range c.Reviewers {
@@ -137,6 +139,7 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		}
 	}
 	a.recoverSandbox(ctx)
+	a.startMonitoring(ctx, c.Live.PollEvery)
 	return a, nil
 }
 
@@ -151,6 +154,7 @@ func (a *API) Close() {
 	if a.stopRecovery != nil {
 		a.stopRecovery()
 	}
+	a.stopMonitoring()
 	a.records.active.Wait()
 }
 
@@ -205,21 +209,6 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "GET /api/runs/{id}/events", a.run)
 	m.Handle("GET /", web.Handler())
 	return m
-}
-
-func (a *API) documents(w http.ResponseWriter, r *http.Request, _ Reviewer) {
-	if r.Method == "POST" {
-		if _, err := a.monitor.Refresh(r.Context()); err != nil {
-			http.Error(w, "monitor unavailable", 503)
-			return
-		}
-	}
-	docs, err := a.monitor.History(r.Context())
-	if err != nil {
-		http.Error(w, "monitor unavailable", 503)
-		return
-	}
-	respond(w, 200, docs)
 }
 
 // Handler requires HTTP Basic credentials even on the initial page, which
