@@ -61,8 +61,9 @@ logical tree whose predicates all cite clause `baseline`; an amendment copies
 that tree verbatim and clause `expansion` cites the added age limits. A
 scheme adapter may also acknowledge an exclusion the release states about a
 population the earlier rule already covers, by declaring a phrase that must
-occur in the exclusion's own sentence; an exclusion in any other sentence
-still refuses drafting. Other shapes need changes to
+occur in the exclusion's own terminator-delimited sentence (shortened forms
+such as Dr. excepted); an exclusion in any other such sentence still refuses
+drafting. Other shapes need changes to
 [the drafting checks](../internal/agent/extract.go). The official source
 reader handles Press Information Bureau releases and Irish Department of
 Health releases on gov.ie (see [monitoring-ireland](monitoring-ireland.md)).

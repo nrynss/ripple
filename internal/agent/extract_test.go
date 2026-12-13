@@ -329,6 +329,8 @@ func TestUsableCompositeBaseline(t *testing.T) {
 		"stray expansion leaf": {Op: "any", Children: []policy.Expr{underSix, expansion}},
 		"empty logical":        {Op: "any"},
 		"expansion leaf":       expansion,
+		"unknown-op leaf":      {Op: "script", Field: "age_on_date", ClauseID: "baseline"},
+		"nested unknown-op":    {Op: "any", Children: []policy.Expr{underSix, {Op: "bogus", Field: "age_on_date", ClauseID: "baseline"}}},
 	} {
 		if usableWith(e) {
 			t.Errorf("%s baseline usable", name)
@@ -383,11 +385,16 @@ func TestAcknowledgedExclusion(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		opening      = "Today, the Prime Minister launched expansion of health coverage to all senior citizens aged 70 years and above. It helps many families."
-		acknowledged = " This count excludes children who hold a medical card."
-		unrelated    = " This count excludes children in another scheme."
-		phraseOnly   = " Medical card holders are mentioned here."
-		reason       = "the release mentions an exclusion that a rule cannot hold"
+		opening           = "Today, the Prime Minister launched expansion of health coverage to all senior citizens aged 70 years and above. It helps many families."
+		acknowledged      = " This count excludes children who hold a medical card."
+		unrelated         = " This count excludes children in another scheme."
+		phraseOnly        = " Medical card holders are mentioned here."
+		digitExclusion    = " 90% of children are ineligible for this count."
+		lowerExclusion    = " many children are ineligible for this count."
+		digitPhrase       = " 90% of those children hold a medical card."
+		lowerPhrase       = " many of those children hold a medical card."
+		shortenedSentence = " This count excludes children mentioned by Dr. Rao who hold a medical card."
+		reason            = "the release mentions an exclusion that a rule cannot hold"
 	)
 	for _, tc := range []struct {
 		name         string
@@ -399,6 +406,11 @@ func TestAcknowledgedExclusion(t *testing.T) {
 		{"declared phrase matches case-insensitively", opening + acknowledged, []string{"MEDICAL CARD"}, ""},
 		{"no declaration", opening + acknowledged, nil, reason},
 		{"phrase in a different sentence", opening + unrelated + phraseOnly, []string{"hold a medical card"}, reason},
+		{"acknowledged sentence followed by digit-initial exclusion", opening + acknowledged + digitExclusion, []string{"hold a medical card"}, reason},
+		{"acknowledged sentence followed by lowercase-initial exclusion", opening + acknowledged + lowerExclusion, []string{"hold a medical card"}, reason},
+		{"exclusion followed by digit-initial declared phrase", opening + unrelated + digitPhrase, []string{"hold a medical card"}, reason},
+		{"exclusion followed by lowercase-initial declared phrase", opening + unrelated + lowerPhrase, []string{"hold a medical card"}, reason},
+		{"shortened form does not split the exclusion sentence", opening + shortenedSentence, []string{"hold a medical card"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := publicInput{

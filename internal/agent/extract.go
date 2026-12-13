@@ -40,7 +40,9 @@ type Instructions struct {
 	Source monitor.Source
 	// AcknowledgedExclusions are substrings that acknowledge an exclusion
 	// sentence: an exclusion match is allowed only when a declared phrase
-	// occurs in the same sentence. Empty means no exclusion is acknowledged.
+	// occurs in the exclusion's own terminator-delimited sentence
+	// (shortened forms such as Dr. excepted). Empty means no exclusion is
+	// acknowledged.
 	AcknowledgedExclusions []string
 }
 
@@ -64,7 +66,8 @@ Use a supplied confirmed_date or demonstration_date as the effective date.`
 }
 
 // baselineLeaves counts the predicates in e and reports whether every one
-// cites clause "baseline". Logical nodes recurse; a leaf is any other op.
+// cites clause "baseline". Logical nodes recurse; a leaf must use a
+// validated predicate op, and any other op is not usable.
 func baselineLeaves(e policy.Expr) (int, bool) {
 	switch e.Op {
 	case "all", "any":
@@ -82,8 +85,10 @@ func baselineLeaves(e policy.Expr) (int, bool) {
 			return 0, false
 		}
 		return baselineLeaves(e.Children[0])
-	default:
+	case "eq", "ne", "lt", "lte", "gt", "gte", "in", "present":
 		return 1, e.ClauseID == "baseline"
+	default:
+		return 0, false
 	}
 }
 
@@ -154,14 +159,27 @@ var (
 	// and verified a rule while missing one, so refuse these anywhere.
 	exclusion = regexp.MustCompile(`(?i)\b(not (yet )?(been |being )?(implemented|rolled out|available|applicable|eligible|covered)|ineligible|with the exception of|exclud\w*|exempt\w*)\b`)
 	boundary  = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?[A-Z]`)
-	shortened = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
+	// excluded segments on every terminator, whatever follows it, so a
+	// digit- or lowercase-initial sentence cannot borrow the previous
+	// sentence's declared phrase. conditional keeps boundary above.
+	terminatorBoundary = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?`)
+	shortened          = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
 )
 
-// sentenceStarts returns the offset just after each sentence terminator
+// sentenceStarts returns the offset just after each boundary terminator
 // (and 0), skipping terminators that end a shortened form such as "Dr.".
+// It is conditional's segmentation, unchanged: only a capital-initial
+// follow-on starts a new sentence there.
 func sentenceStarts(text string) []int {
+	return sentenceStartsWith(text, boundary)
+}
+
+// sentenceStartsWith is sentenceStarts parameterised by its boundary
+// pattern, so excluded can segment on terminators regardless of the
+// following character while conditional keeps its [A-Z] window exactly.
+func sentenceStartsWith(text string, re *regexp.Regexp) []int {
 	starts := []int{0}
-	for _, b := range boundary.FindAllStringIndex(text, -1) {
+	for _, b := range re.FindAllStringIndex(text, -1) {
 		if !shortened.MatchString(text[max(0, b[0]-8):b[0]]) {
 			starts = append(starts, b[0]+1)
 		}
@@ -197,14 +215,15 @@ func conditional(text, passage string) bool {
 }
 
 // excluded reports whether text holds an exclusion match that no declared
-// phrase acknowledges in the same sentence. With no declared phrases this
-// is exactly a whole-text exclusion match, as before.
+// phrase acknowledges in that exclusion's own terminator-delimited
+// sentence (shortened forms such as Dr. excepted). With no declared phrases
+// this is exactly a whole-text exclusion match, as before.
 func excluded(text string, acknowledged []string) bool {
 	matches := exclusion.FindAllStringIndex(text, -1)
 	if len(matches) == 0 {
 		return false
 	}
-	starts := sentenceStarts(text)
+	starts := sentenceStartsWith(text, terminatorBoundary)
 	for _, match := range matches {
 		n := 0
 		for n+1 < len(starts) && starts[n+1] <= match[0] {

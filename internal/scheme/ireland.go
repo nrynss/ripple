@@ -35,8 +35,10 @@ func (ireland) Instructions(baseline policy.Policy, fields map[string]string) ag
 		// The release counts children eligible under the earlier scheme
 		// while excluding "children who hold a medical card". Those
 		// children are the established other_route population the
-		// baseline already covers, so that one sentence is acknowledged;
-		// any other exclusion still refuses drafting.
+		// baseline already covers, so that exclusion is acknowledged
+		// only in its own terminator-delimited sentence (shortened
+		// forms such as Dr. excepted); any other exclusion still
+		// refuses drafting.
 		AcknowledgedExclusions: []string{"hold a medical card"},
 	}
 }
