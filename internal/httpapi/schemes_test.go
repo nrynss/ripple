@@ -18,6 +18,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nrynss/keel/sandbox"
 	"github.com/nrynss/keel/sandbox/sandcovery"
+	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/scheme"
@@ -491,7 +492,8 @@ func TestSchemeStorageMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := httptest.NewServer(a.Handler())
-	defer func() { s.Close(); a.Close() }()
+	stop := func() { s.Close(); a.Close() }
+	defer stop()
 
 	schemeOf := func(query string) string {
 		var got string
@@ -528,6 +530,185 @@ func TestSchemeStorageMigration(t *testing.T) {
 	}
 	if len(schemes) != 2 || schemes[0] != scheme.Ireland || schemes[1] != scheme.PMJAY {
 		t.Fatalf("owners for key1 after migration %+v", schemes)
+	}
+	rows.Close()
+
+	// A second Open over the migrated tables is a no-op: the rebuild is not
+	// re-run, rows survive, and the choice persisted before the restart wins.
+	stop()
+	a2, err := Open(t.Context(), Config{Scheme: pmjayScheme, Schemes: registry, DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant",
+		Reviewers: map[string]string{"alice": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2 := httptest.NewServer(a2.Handler())
+	defer func() { s2.Close(); a2.Close() }()
+	if v, _ := view(t, s2); v.Scheme != scheme.Ireland {
+		t.Fatalf("second open scheme %+v, want persisted ireland", v)
+	}
+	if got := schemeOf(`SELECT scheme FROM preview_owners WHERE id='run-old'`); got != scheme.PMJAY {
+		t.Fatalf("second open owner scheme %q", got)
+	}
+	if got := schemeOf(`SELECT scheme FROM extractions WHERE id='ext-old'`); got != scheme.PMJAY {
+		t.Fatalf("second open extraction scheme %q", got)
+	}
+	var owners int
+	if err := db.Reader().QueryRow(`SELECT count(*) FROM preview_owners WHERE request_key='key1'`).Scan(&owners); err != nil || owners != 2 {
+		t.Fatalf("second open owners %d %v", owners, err)
+	}
+	// Direct re-runs of the migrations are likewise no-ops now.
+	if err := migratePreviewOwners(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateExtractions(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Reader().QueryRow(`SELECT count(*) FROM preview_owners WHERE request_key='key1'`).Scan(&owners); err != nil || owners != 2 {
+		t.Fatalf("owners after migration re-run %d %v", owners, err)
+	}
+}
+
+// openPresetWorkspace opens a replay workspace over preset raw tables, so
+// migration partial states can be crafted by hand exactly as a crashed older
+// binary could have left them.
+func openPresetWorkspace(t *testing.T, stmts []string) *sqlite.DB {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Writer().Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry, err := scheme.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pmjayScheme, err := registry.Get(scheme.PMJAY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := history.Open(t.Context(), filepath.Join(dir, "policy.doltlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Open(t.Context(), Config{Scheme: pmjayScheme, Schemes: registry, DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant",
+		Reviewers: map[string]string{"alice": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(a.Handler())
+	t.Cleanup(func() { s.Close(); a.Close(); db.Close(); h.Close() })
+	return db
+}
+
+// TestSchemeStorageMigrationPartialStates pins recovery from each state a
+// non-atomic older rebuild could leave behind. Post-fix a crash cannot
+// produce these (the rebuild is one transaction), but a database written by
+// an older binary still gets opened: the scheme column alone must not count
+// as migrated when the unique index is still the pre-#68 one, and a leftover
+// v2 table beside the old table must not brick Open or lose the old rows.
+func TestSchemeStorageMigrationPartialStates(t *testing.T) {
+	extractionCols := `id,reviewer,scheme,request_key,release_id,effective_from,status,stage,started_at`
+	cases := []struct {
+		name        string
+		setup       []string
+		owners      map[string]string // preview_owners id -> scheme after Open
+		extractions map[string]string // extractions id -> scheme after Open
+		absent      []string          // ids that must not survive (orphan v2 rows)
+	}{
+		{
+			name: "scheme column but old unique index",
+			setup: []string{
+				`CREATE TABLE preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,request_key))`,
+				`INSERT INTO preview_owners VALUES ('run-p','tenant','alice','key1','pmjay'),('run-i','tenant','alice','key2','ireland')`,
+				`CREATE TABLE extractions (id TEXT PRIMARY KEY NOT NULL, reviewer TEXT NOT NULL, scheme TEXT NOT NULL, request_key TEXT NOT NULL, release_id TEXT NOT NULL, effective_from TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '', candidate_json TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '', UNIQUE(reviewer,request_key))`,
+				`INSERT INTO extractions(id,reviewer,scheme,request_key,release_id,effective_from,status,stage,started_at) VALUES ('ext-p','alice','pmjay','key1','2069177','2024-10-29','reviewed','proposal','2026-01-01T00:00:00Z'),('ext-i','alice','ireland','key2','slug','2023-08-11','reviewed','proposal','2026-01-01T00:00:00Z')`,
+			},
+			owners:      map[string]string{"run-p": scheme.PMJAY, "run-i": scheme.Ireland},
+			extractions: map[string]string{"ext-p": scheme.PMJAY, "ext-i": scheme.Ireland},
+		},
+		{
+			name: "orphan v2 table beside old table",
+			setup: []string{
+				`CREATE TABLE preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,UNIQUE(tenant,reviewer,request_key))`,
+				`INSERT INTO preview_owners VALUES ('run-old','tenant','alice','key1')`,
+				`CREATE TABLE preview_owners_v2 (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,scheme,request_key))`,
+				`INSERT INTO preview_owners_v2 VALUES ('run-orphan','tenant','alice','key9','ireland')`,
+				`CREATE TABLE extractions (id TEXT PRIMARY KEY NOT NULL, reviewer TEXT NOT NULL, request_key TEXT NOT NULL, release_id TEXT NOT NULL, effective_from TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '', candidate_json TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '', UNIQUE(reviewer,request_key))`,
+				`INSERT INTO extractions(id,reviewer,request_key,release_id,effective_from,status,stage,started_at) VALUES ('ext-old','alice','key1','2069177','2024-10-29','reviewed','proposal','2026-01-01T00:00:00Z')`,
+				`CREATE TABLE extractions_v2 (id TEXT PRIMARY KEY NOT NULL, reviewer TEXT NOT NULL, scheme TEXT NOT NULL, request_key TEXT NOT NULL, release_id TEXT NOT NULL, effective_from TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '', candidate_json TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '', UNIQUE(reviewer,scheme,request_key))`,
+				`INSERT INTO extractions_v2(id,reviewer,scheme,request_key,release_id,effective_from,status,stage,started_at) VALUES ('ext-orphan','alice','ireland','key9','slug','2023-08-11','reviewed','proposal','2026-01-01T00:00:00Z')`,
+			},
+			owners:      map[string]string{"run-old": scheme.PMJAY},
+			extractions: map[string]string{"ext-old": scheme.PMJAY},
+			absent:      []string{"run-orphan", "ext-orphan"},
+		},
+		{
+			name: "already migrated",
+			setup: []string{
+				`CREATE TABLE preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,scheme,request_key))`,
+				`INSERT INTO preview_owners VALUES ('run-v2','tenant','alice','key1','ireland')`,
+				`CREATE TABLE extractions (id TEXT PRIMARY KEY NOT NULL, reviewer TEXT NOT NULL, scheme TEXT NOT NULL, request_key TEXT NOT NULL, release_id TEXT NOT NULL, effective_from TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '', candidate_json TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '', UNIQUE(reviewer,scheme,request_key))`,
+				`INSERT INTO extractions(` + extractionCols + `) VALUES ('ext-v2','alice','ireland','key1','slug','2023-08-11','reviewed','proposal','2026-01-01T00:00:00Z')`,
+			},
+			owners:      map[string]string{"run-v2": scheme.Ireland},
+			extractions: map[string]string{"ext-v2": scheme.Ireland},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := openPresetWorkspace(t, c.setup)
+			check := func() {
+				for id, want := range c.owners {
+					var got string
+					if err := db.Reader().QueryRow(`SELECT scheme FROM preview_owners WHERE id=?`, id).Scan(&got); err != nil || got != want {
+						t.Fatalf("owner %s scheme %q want %q (%v)", id, got, want, err)
+					}
+				}
+				for id, want := range c.extractions {
+					var got string
+					if err := db.Reader().QueryRow(`SELECT scheme FROM extractions WHERE id=?`, id).Scan(&got); err != nil || got != want {
+						t.Fatalf("extraction %s scheme %q want %q (%v)", id, got, want, err)
+					}
+				}
+				for _, id := range c.absent {
+					var n int
+					if err := db.Reader().QueryRow(`SELECT (SELECT count(*) FROM preview_owners WHERE id=?)+(SELECT count(*) FROM extractions WHERE id=?)`, id, id).Scan(&n); err != nil || n != 0 {
+						t.Fatalf("orphan %s survived migration: %d (%v)", id, n, err)
+					}
+				}
+				var v2 int
+				if err := db.Reader().QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name LIKE '%\_v2' ESCAPE '\'`).Scan(&v2); err != nil || v2 != 0 {
+					t.Fatalf("leftover v2 tables %d (%v)", v2, err)
+				}
+			}
+			check()
+			// Re-running the migrations (a second Open) is a no-op.
+			if err := migratePreviewOwners(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+			if err := migrateExtractions(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		})
+	}
+	// The old-unique case above preserved per-row schemes with distinct
+	// keys; separately pin that the rebuilt index admits the same key under
+	// a second scheme (the property the old-unique detection exists for).
+	db := openPresetWorkspace(t, []string{
+		`CREATE TABLE preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,request_key))`,
+		`INSERT INTO preview_owners VALUES ('run-p','tenant','alice','key1','pmjay')`,
+	})
+	if _, err := db.Writer().Exec(`INSERT INTO preview_owners VALUES ('run-i','tenant','alice','key1','ireland')`); err != nil {
+		t.Fatalf("same key under another scheme refused after rebuild: %v", err)
+	}
+	if _, err := db.Writer().Exec(`INSERT INTO preview_owners VALUES ('run-dup','tenant','alice','key1','pmjay')`); err == nil {
+		t.Fatal("same key under same scheme accepted after rebuild")
 	}
 }
 

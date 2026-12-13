@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/history"
@@ -337,6 +338,98 @@ func hasColumn(ctx context.Context, db *sqlite.DB, table, column string) (bool, 
 	return false, rows.Err()
 }
 
+// schemeMigrated reports whether table already has the scheme-scoped shape:
+// a scheme column AND a unique index covering exactly want, in order. The
+// column alone is not proof: a crash (in older binaries, mid-rebuild) or a
+// hand-edited table can carry the column with the pre-#68 unique constraint,
+// and treating that as migrated would silently keep keys scheme-global. The
+// index is inspected through PRAGMA index_list/index_info, which also sees
+// the autoindex backing a UNIQUE(...) constraint.
+func schemeMigrated(ctx context.Context, db *sqlite.DB, table string, want []string) (bool, error) {
+	has, err := hasColumn(ctx, db, table, "scheme")
+	if err != nil || !has {
+		return has, err
+	}
+	rows, err := db.Reader().QueryContext(ctx, `PRAGMA index_list(`+table+`)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		// index_list yields (seq, name, unique, origin, partial); scan by
+		// position so a driver returning extra columns still works.
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return false, err
+		}
+		name, _ := vals[1].(string)
+		unique, _ := vals[2].(int64)
+		if name == "" || unique != 1 {
+			continue
+		}
+		info, err := db.Reader().QueryContext(ctx, `PRAGMA index_info("`+strings.ReplaceAll(name, `"`, `""`)+`")`)
+		if err != nil {
+			return false, err
+		}
+		var got []string
+		for info.Next() {
+			var seqno, cid int
+			var col string
+			if err := info.Scan(&seqno, &cid, &col); err != nil {
+				info.Close()
+				return false, err
+			}
+			got = append(got, col)
+		}
+		err = info.Err()
+		info.Close()
+		if err != nil {
+			return false, err
+		}
+		if slices.Equal(got, want) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// rebuildSchemeTable replaces table with its v2 shape in ONE write
+// transaction: any crash before commit rolls back to the intact old schema
+// and the next Open re-detects and retries, instead of bricking on a
+// half-created v2 table or abandoning its rows. A leftover v2 table from an
+// older binary (which rebuilt non-atomically) is dropped first inside the
+// same transaction; its rows were never the live table's, so discarding
+// them is the recovery the old code omitted by abandoning them silently.
+// insert copies old rows into v2, backfilling scheme where the old table
+// has no scheme column of its own.
+func rebuildSchemeTable(ctx context.Context, db *sqlite.DB, table, createV2, insert string) error {
+	tx, err := db.BeginWrite(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS ` + table + `_v2`,
+		createV2,
+		insert,
+		`DROP TABLE ` + table,
+		`ALTER TABLE ` + table + `_v2 RENAME TO ` + table,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // migratePreviewOwners brings preview_owners to its scheme-scoped shape. A
 // pre-#68 table has no scheme column: it is rebuilt with scheme='pmjay',
 // because such a workspace only ever served PM-JAY. Rows and their request
@@ -346,21 +439,21 @@ func migratePreviewOwners(ctx context.Context, db *sqlite.DB) error {
 	if _, err := w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,scheme,request_key))`); err != nil {
 		return err
 	}
-	has, err := hasColumn(ctx, db, "preview_owners", "scheme")
-	if err != nil || has {
+	migrated, err := schemeMigrated(ctx, db, "preview_owners", []string{"tenant", "reviewer", "scheme", "request_key"})
+	if err != nil || migrated {
 		return err
 	}
-	for _, stmt := range []string{
-		`CREATE TABLE preview_owners_v2 (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,scheme,request_key))`,
-		`INSERT INTO preview_owners_v2(id,tenant,reviewer,request_key,scheme) SELECT id,tenant,reviewer,request_key,'pmjay' FROM preview_owners`,
-		`DROP TABLE preview_owners`,
-		`ALTER TABLE preview_owners_v2 RENAME TO preview_owners`,
-	} {
-		if _, err := w.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
+	has, err := hasColumn(ctx, db, "preview_owners", "scheme")
+	if err != nil {
+		return err
 	}
-	return nil
+	insert := `INSERT INTO preview_owners_v2(id,tenant,reviewer,request_key,scheme) SELECT id,tenant,reviewer,request_key,'pmjay' FROM preview_owners`
+	if has {
+		insert = `INSERT INTO preview_owners_v2(id,tenant,reviewer,request_key,scheme) SELECT id,tenant,reviewer,request_key,scheme FROM preview_owners`
+	}
+	return rebuildSchemeTable(ctx, db, "preview_owners",
+		`CREATE TABLE preview_owners_v2 (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,scheme TEXT NOT NULL,UNIQUE(tenant,reviewer,scheme,request_key))`,
+		insert)
 }
 
 // migrateExtractions brings extractions to its scheme-scoped shape, with the
@@ -376,11 +469,19 @@ func migrateExtractions(ctx context.Context, db *sqlite.DB) error {
  UNIQUE(reviewer,scheme,request_key))`); err != nil {
 		return err
 	}
-	has, err := hasColumn(ctx, db, "extractions", "scheme")
-	if err != nil || has {
+	migrated, err := schemeMigrated(ctx, db, "extractions", []string{"reviewer", "scheme", "request_key"})
+	if err != nil || migrated {
 		return err
 	}
-	for _, stmt := range []string{
+	has, err := hasColumn(ctx, db, "extractions", "scheme")
+	if err != nil {
+		return err
+	}
+	schemeExpr := `'pmjay'`
+	if has {
+		schemeExpr = `scheme`
+	}
+	return rebuildSchemeTable(ctx, db, "extractions",
 		`CREATE TABLE extractions_v2 (
  id TEXT PRIMARY KEY NOT NULL, reviewer TEXT NOT NULL, scheme TEXT NOT NULL, request_key TEXT NOT NULL,
  release_id TEXT NOT NULL, effective_from TEXT NOT NULL,
@@ -389,13 +490,5 @@ func migrateExtractions(ctx context.Context, db *sqlite.DB) error {
  started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '',
  UNIQUE(reviewer,scheme,request_key))`,
 		`INSERT INTO extractions_v2(id,reviewer,scheme,request_key,release_id,effective_from,status,stage,reason,source_sha256,candidate_json,started_at,finished_at)
-		 SELECT id,reviewer,'pmjay',request_key,release_id,effective_from,status,stage,reason,source_sha256,candidate_json,started_at,finished_at FROM extractions`,
-		`DROP TABLE extractions`,
-		`ALTER TABLE extractions_v2 RENAME TO extractions`,
-	} {
-		if _, err := w.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+		 SELECT id,reviewer,`+schemeExpr+`,request_key,release_id,effective_from,status,stage,reason,source_sha256,candidate_json,started_at,finished_at FROM extractions`)
 }
