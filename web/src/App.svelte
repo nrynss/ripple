@@ -108,7 +108,7 @@
     {:else if route.id === 'impact'}
       <Impact answers={[]} mode="live"/>
     {:else}
-      <Outreach answers={[]}/>
+      <Outreach answers={[]} mode="live"/>
     {/if}
   {:else}
   {#await request}
