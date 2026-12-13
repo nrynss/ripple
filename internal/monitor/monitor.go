@@ -340,6 +340,9 @@ const resolve = `UPDATE monitored_documents SET status='resolved' WHERE mode=? A
 // revision check and recording the approval; while held it must make no
 // network calls (local database and archive reads are what approval
 // already does). Release is idempotent and safe to call more than once.
+// record is the sole writer of pending revision rows; refresh's resolve
+// UPDATE touches only passage-empty rows and fetch writes monitor_state,
+// both outside the freeze but unable to create a pending revision.
 func (m *Monitor) FreezeRevisions() (release func()) {
 	if m == nil {
 		return func() {}

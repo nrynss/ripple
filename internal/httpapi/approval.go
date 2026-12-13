@@ -181,6 +181,7 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	release := func() {}
 	if st.monitor != nil {
 		release = st.monitor.FreezeRevisions()
+		defer release() // panic safety: never leak the write lock; Once absorbs the explicit releases below
 	}
 	revision, err := revisionOf(ctx, st, c)
 	if err != nil {

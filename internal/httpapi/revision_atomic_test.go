@@ -121,6 +121,11 @@ func TestRevisionRecordedFirstLeavesNoApprovalIntent(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), quote) || strings.Contains(string(raw), revisedQuote) {
 		t.Fatalf("cited archive bytes changed: %v", err)
 	}
+	// A second identical approval must refuse promptly, not park on a
+	// leaked freeze from the first refusal's release path.
+	if got := request(t, s, "alice", "POST", "/api/approve", "approve", approveBody(t, before, run.RunID), 409); !strings.Contains(got, "revised") {
+		t.Fatalf("second stale approval: %q", got)
+	}
 }
 
 // Approval section held (paused submission): the test holds the same
