@@ -6,7 +6,7 @@
     "dev": "vite",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run check && vite build",
-    "test": "playwright test",
+    "test": "node --test record-demo.test.mjs && playwright test",
     "preview": "vite preview",
     "record:demo": "node record-demo.mjs"
   },

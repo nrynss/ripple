@@ -16,7 +16,7 @@
 // design, so the MCP segment is called server-side from Node and rendered.
 
 import { chromium } from '@playwright/test'
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 const required = ['DEMO_BASE_URL', 'DEMO_REVIEWER_ID', 'DEMO_REVIEWER_PASSWORD', 'DEMO_MCP_TOKEN', 'DEMO_OUT_RAW']
@@ -25,10 +25,20 @@ if (missing.length) {
   console.error(`record-demo: missing required environment: ${missing.join(', ')}`)
   process.exit(2)
 }
-const baseUrl = process.env.DEMO_BASE_URL.replace(/\/$/, '')
+// Use numeric loopback addresses only, never a hostname or a URL containing
+// credentials, a path, query or fragment. Never include a rejected URL in logs.
+const target = process.env.DEMO_BASE_URL
+if (!/^http:\/\/(?:127\.0\.0\.1|\[::1\])(?::[1-9]\d{0,4})?\/?$/.test(target) || !URL.canParse(target)) {
+  console.error('record-demo: DEMO_BASE_URL must be a numeric loopback HTTP origin')
+  process.exit(2)
+}
+const baseUrl = new URL(target).origin
 const reviewerId = process.env.DEMO_REVIEWER_ID
 const reviewerPassword = process.env.DEMO_REVIEWER_PASSWORD
 const mcpToken = process.env.DEMO_MCP_TOKEN
+// Chromium and FFmpeg do not need either variable in their environment.
+delete process.env.DEMO_MCP_TOKEN
+delete process.env.DEMO_REVIEWER_PASSWORD
 const outRaw = resolve(process.env.DEMO_OUT_RAW)
 const chaptersPath = process.env.DEMO_CHAPTERS_JSON ? resolve(process.env.DEMO_CHAPTERS_JSON) : `${outRaw}.chapters.json`
 const includeDeployed = process.env.DEMO_INCLUDE_DEPLOYED === '1'
@@ -131,7 +141,7 @@ pre{font-size:16px;line-height:1.5;background:#102f38;color:#e8f4f2;border-radiu
 
 async function mcpCall(body) {
   const res = await fetch(`${baseUrl}/mcp`, {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${mcpToken}` },
     body: JSON.stringify(body),
   })
@@ -149,17 +159,42 @@ async function mcpText(body) {
 }
 
 async function main() {
+  assert(outRaw !== chaptersPath && !existsSync(outRaw) && !existsSync(chaptersPath),
+    'choose unused, distinct video and chapter paths')
+  // The service mode is fixed at startup. Refuse a live workspace before
+  // opening the browser, switching schemes or performing any review action.
+  const workspace = await fetch(`${baseUrl}/api/workspace`, {
+    headers: { Authorization: 'Basic ' + Buffer.from(`${reviewerId}:${reviewerPassword}`).toString('base64') },
+    redirect: 'error', signal: AbortSignal.timeout(10000),
+  })
+  assert(workspace.ok && (await workspace.json()).mode === 'replay', 'requires a local replay workspace')
+  process.umask(0o077)
   mkdirSync(dirname(outRaw), { recursive: true })
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || undefined,
-    headless: true,
-  })
-  const context = await browser.newContext({
-    httpCredentials: { username: reviewerId, password: reviewerPassword },
-    viewport: { width: 1280, height: 720 },
-    recordVideo: { dir: dirname(outRaw), size: { width: 1280, height: 720 } },
-  })
-  page = await context.newPage()
+  const dir = mkdtempSync(resolve(dirname(outRaw), '.record-demo-'))
+  let browser
+  try {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || undefined,
+      headless: true,
+    })
+    const context = await browser.newContext({
+      httpCredentials: { origin: baseUrl, username: reviewerId, password: reviewerPassword },
+      viewport: { width: 1280, height: 720 },
+      recordVideo: { dir, size: { width: 1280, height: 720 } },
+    })
+    page = await context.newPage()
+    await record(context)
+  } finally {
+    try {
+      await browser?.close()
+    } finally {
+      // Remove only this run's private working files, including failed takes.
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+}
+
+async function record(context) {
   t0 = Date.now()
 
   // 0:00 Title card
@@ -177,6 +212,7 @@ async function main() {
 
   // Extensibility: India first, then switch the same replay to Ireland.
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+  assert(new URL(page.url()).origin === baseUrl, 'unexpected workspace redirect')
   await mark('extensibility', 'One engine, many schemes — starting with AB PM-JAY (India), then switching this replay to Ireland')
   await ensureScheme('pmjay')
   await waitHeaderIncludes('IN · AB PM-JAY')
@@ -384,18 +420,16 @@ async function main() {
   const durationS = Math.round((Date.now() - t0) / 1000)
   const videoPath = await page.video().path()
   await context.close()
-  await browser.close()
   const payload = { duration_s: durationS, chapters }
-  writeFileSync(chaptersPath, `${JSON.stringify(payload, null, 2)}\n`)
-  renameSync(videoPath, outRaw)
+  assert(durationS < 180, 'submission limit is under 180s')
+  copyFileSync(videoPath, outRaw, constants.COPYFILE_EXCL)
+  writeFileSync(chaptersPath, `${JSON.stringify(payload, null, 2)}\n`, { flag: 'wx' })
   console.log(JSON.stringify(payload))
-  if (durationS >= 180) {
-    console.error(`record-demo: recording is ${durationS}s; submission limit is under 180s`)
-    process.exit(1)
-  }
 }
 
 main().catch((error) => {
-  console.error(`record-demo: ${error.message}`)
+  let message = error.message
+  for (const secret of [reviewerPassword, mcpToken]) message = message.replaceAll(secret, '[redacted]')
+  console.error(`record-demo: ${message}`)
   process.exit(1)
 })

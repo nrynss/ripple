@@ -6,10 +6,8 @@ evaluation and a small Go adapter for workspace replay. A new publisher
 format also needs a monitor source. The [private deployment check](drill-evidence.md#private-hetzner-staging-check)
 verified both schemes in one container. The public replay runs an older release.
 
-Final captioned media is produced under
-issue #61 to the shared storyboard in
-[submission.md](submission.md#storyboard-target-chapters); timestamps there
-are targets until that video lands.
+The [video chapters](submission.md#video-chapters) distinguish local replay,
+recorded provider evidence, a scoped MCP call and a public health check.
 
 ## Diagram
 

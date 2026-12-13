@@ -72,47 +72,59 @@ For an assistant demonstration, follow the [independent Python client probe](mcp
 
 The published walkthrough was recorded from a local packaged build — not from the deployed host — with Playwright driving the real UI. The recording is reproducible offline except for the optional deployed health segment. It requires a fresh replay state (the script runs previews and approvals and asserts each step), FFmpeg for post-production, and Chromium via Playwright (`CHROMIUM_PATH` may point at a headless-shell build).
 
-Build the image and start a disposable instance with two generated reviewers (`demo-a` records; `demo-b` is kept for the separate-account check below). Credentials are written only to a private temporary directory and passed to the recorder through the environment; they are never printed.
+Run this Bash block from the repository root after installing the web
+dependencies and Chromium with `(cd web && npm ci && npx playwright install chromium)`.
+Choose a fresh output directory. Docker assigns an anonymous volume and
+a loopback port. The recorder simulates the reviewer in a disposable workspace.
+Set `DEMO_INCLUDE_DEPLOYED=1` for the final public health check. Leave it
+unset to record offline after the build. The capture includes generated
+reviewer names and synthetic cases.
 
 ```bash
-docker build --platform=linux/amd64 -t ripple:local .
-export run=$(mktemp -d); chmod 700 "$run"
+(
+set -euo pipefail
+set +x
+umask 077
+out=$(mktemp -d)
+echo "Recording directory: $out"
+image=$(docker build --quiet --platform=linux/amd64 .)
+run=$(mktemp -d)
+export run
+cid=
+cleanup() {
+  if [[ -n "$cid" ]]; then docker stop "$cid" >/dev/null || echo "Check container $cid" >&2; fi
+  rm -f -- "$run/reviewers.json" "$run/mcp-tokens.json"
+  rmdir -- "$run"
+}
+trap cleanup EXIT
 python3 -c 'import json,os,secrets,pathlib; d=pathlib.Path(os.environ["run"]); (d/"reviewers.json").write_text(json.dumps({"demo-a":secrets.token_hex(24),"demo-b":secrets.token_hex(24)})); (d/"mcp-tokens.json").write_text(json.dumps({"demo-a":secrets.token_hex(32)})); [p.chmod(0o444) for p in (d/"reviewers.json", d/"mcp-tokens.json")]'
-docker run -d --rm --name ripple-demo --read-only --tmpfs /tmp \
+cid=$(docker run -d --rm --read-only --tmpfs /tmp -v /data \
   --mount "type=bind,src=$run/reviewers.json,dst=/run/secrets/reviewers.json,readonly" \
   --mount "type=bind,src=$run/mcp-tokens.json,dst=/run/secrets/mcp-tokens.json,readonly" \
-  -e RIPPLE_SECRET_MODE=replay \
-  --mount type=volume,src=ripple-demo-data,dst=/data \
-  -e RIPPLE_TENANT=demo -e RIPPLE_MODE=replay \
-  -p 127.0.0.1:18743:8080 ripple:local
-for i in $(seq 1 20); do curl -fsS http://127.0.0.1:18743/health && break; sleep 0.5; done
+  -e RIPPLE_SECRET_MODE=replay -e RIPPLE_TENANT=demo -e RIPPLE_MODE=replay \
+  -p 127.0.0.1::8080 "$image")
+DEMO_BASE_URL="http://$(docker port "$cid" 8080/tcp)"
+curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 "$DEMO_BASE_URL/health"
+DEMO_REVIEWER_PASSWORD=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/reviewers.json"))["demo-a"])')
+DEMO_MCP_TOKEN=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/mcp-tokens.json"))["demo-a"])')
+(
+  cd web
+  export DEMO_BASE_URL DEMO_REVIEWER_PASSWORD DEMO_MCP_TOKEN
+  DEMO_REVIEWER_ID=demo-a DEMO_OUT_RAW="$out/walkthrough.webm" npm run record:demo
+)
+ffmpeg -loglevel error -i "$out/walkthrough.webm" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart "$out/walkthrough.mp4"
+ffmpeg -loglevel error -ss 4 -i "$out/walkthrough.mp4" -frames:v 1 "$out/cover.png"
+ffprobe -v error -show_entries format=duration:stream=codec_name "$out/walkthrough.mp4"
+test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/walkthrough.mp4" | cut -d. -f1)" -lt 180
+)
 ```
 
-Record from `web/` after `npm ci` and `npx playwright install chromium`
-(or set `CHROMIUM_PATH` to an existing headless-shell build). The script reads `DEMO_REVIEWER_PASSWORD` and `DEMO_MCP_TOKEN` from the environment, asserts every chapter (scheme switch, previews, counts, case details, hold clearance, draft approval, and the live MCP `tools/list` + `explain_case` calls), and prints chapter timestamps as JSON. Browser-origin MCP calls are refused by design, so the script calls MCP server-side from Node and renders the result; the token stays in the `Authorization` header and is never rendered. Unset `DEMO_INCLUDE_DEPLOYED` for a fully offline recording (the deployed health segment is then skipped).
-
-```bash
-(cd web && npm ci --no-audit --no-fund)
-export DEMO_REVIEWER_PASSWORD=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/reviewers.json"))["demo-a"])')
-export DEMO_MCP_TOKEN=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/mcp-tokens.json"))["demo-a"])')
-(cd web && DEMO_BASE_URL=http://127.0.0.1:18743 DEMO_REVIEWER_ID=demo-a \
-  DEMO_OUT_RAW=/tmp/walkthrough.webm DEMO_INCLUDE_DEPLOYED=1 npm run record:demo)
-```
-
-Post-produce with FFmpeg: H.264 with faststart, then a cover frame from the title card. Confirm the duration is under 180 seconds and a video stream exists.
-
-```bash
-ffmpeg -y -i /tmp/walkthrough.webm -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart docs/demo/walkthrough.mp4
-ffmpeg -y -ss 4 -i docs/demo/walkthrough.mp4 -frames:v 1 docs/demo/cover.png
-ffprobe -v error -show_entries format=duration -show_entries stream=codec_name docs/demo/walkthrough.mp4
-test $(ffprobe -v error -show_entries format=duration -of csv=p=0 docs/demo/walkthrough.mp4 | cut -d. -f1) -lt 180
-```
-
-Stop the instance and remove its volume and credential directory when done: `docker rm -f ripple-demo`, `docker volume rm ripple-demo-data`, `rm -rf "$run"`.
+Inspect the output and chapter JSON before replacing the files under
+`docs/demo/`. Review the transcript against the new timestamps.
 
 ### Recording verification, 13 December 2026
 
-Recorded as above from image built from this tree. Actual chapter times are in the [transcript](demo/transcript.md): title 0:00, scheme switch 0:09, Ireland to 0:51, India to 1:19, evidence cards 1:31 and 1:40, MCP 1:51, close 2:05, deployed health 2:13; ffprobe duration 140.4 seconds (2 min 20 sec), 1280×720 H.264, silent with the caption bar carrying the narration. The Ireland card states the honest scope: the video shows the pinned historical replay, while the 13 December 2026 live Ireland trace is separate recorded evidence ([live-ireland.md](live-ireland.md)).
+The published recording used a local packaged image before the recorder and cleanup safeguards were added. Actual chapter times are in the [transcript](demo/transcript.md): title 0:00, scheme switch 0:09, Ireland to 0:51, India to 1:19, evidence cards 1:31 and 1:40, MCP 1:51, close 2:05, deployed health 2:13; ffprobe duration 140.4 seconds (2 min 20 sec), 1280×720 H.264, silent with the caption bar carrying the narration. The Ireland card states the honest scope: the video shows the pinned historical replay, while the 13 December 2026 live Ireland trace is separate recorded evidence ([live-ireland.md](live-ireland.md)).
 
 Verified before teardown, against the same disposable instance:
 
