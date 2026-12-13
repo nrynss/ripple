@@ -1,6 +1,6 @@
 # Walk through the replay: Ireland and PM-JAY
 
-[Video · 2 min 21 sec](demo/walkthrough.mp4) · [Timestamped transcript](demo/transcript.md) · [PDF slides](demo/Ripple.pdf) · [Editable slides](demo/Ripple.pptx) · [Cover](demo/cover.png)
+[Video · 2 min 20 sec](demo/walkthrough.mp4) · [Timestamped transcript](demo/transcript.md) · [PDF slides](demo/Ripple.pdf) · [Editable slides](demo/Ripple.pptx) · [Cover](demo/cover.png)
 
 The silent video uses captioned captures from the authenticated workspace of a locally packaged replay build. It switches one engine between Ireland's GP visit card expansion and India's PM-JAY senior expansion, then shows labelled evidence cards and a live MCP call. The [transcript](demo/transcript.md) covers the same decisions without requiring video playback. The recorded source passages are real; all households are synthetic. Provider calls inside the replay use local fixtures, and the Malayalam translator in the replay is a labelled simulation — earlier live provider traces are shown only as dated evidence cards. The final seconds show the deployed replay's public health endpoint, labelled as such.
 
@@ -76,7 +76,7 @@ Build the image and start a disposable instance with two generated reviewers (`d
 
 ```bash
 docker build --platform=linux/amd64 -t ripple:local .
-run=$(mktemp -d); chmod 700 "$run"
+export run=$(mktemp -d); chmod 700 "$run"
 python3 -c 'import json,os,secrets,pathlib; d=pathlib.Path(os.environ["run"]); (d/"reviewers.json").write_text(json.dumps({"demo-a":secrets.token_hex(24),"demo-b":secrets.token_hex(24)})); (d/"mcp-tokens.json").write_text(json.dumps({"demo-a":secrets.token_hex(32)})); [p.chmod(0o444) for p in (d/"reviewers.json", d/"mcp-tokens.json")]'
 docker run -d --rm --name ripple-demo --read-only --tmpfs /tmp \
   --mount "type=bind,src=$run/reviewers.json,dst=/run/secrets/reviewers.json,readonly" \
@@ -88,7 +88,8 @@ docker run -d --rm --name ripple-demo --read-only --tmpfs /tmp \
 curl -fsS http://127.0.0.1:18743/health
 ```
 
-Record from `web/` after `npm ci`. The script reads `DEMO_REVIEWER_PASSWORD` and `DEMO_MCP_TOKEN` from the environment, asserts every chapter (scheme switch, previews, counts, case details, hold clearance, draft approval, and the live MCP `tools/list` + `explain_case` calls), and prints chapter timestamps as JSON. Browser-origin MCP calls are refused by design, so the script calls MCP server-side from Node and renders the result; the token stays in the `Authorization` header and is never rendered. Unset `DEMO_INCLUDE_DEPLOYED` for a fully offline recording (the deployed health segment is then skipped).
+Record from `web/` after `npm ci` and `npx playwright install chromium`
+(or set `CHROMIUM_PATH` to an existing headless-shell build). The script reads `DEMO_REVIEWER_PASSWORD` and `DEMO_MCP_TOKEN` from the environment, asserts every chapter (scheme switch, previews, counts, case details, hold clearance, draft approval, and the live MCP `tools/list` + `explain_case` calls), and prints chapter timestamps as JSON. Browser-origin MCP calls are refused by design, so the script calls MCP server-side from Node and renders the result; the token stays in the `Authorization` header and is never rendered. Unset `DEMO_INCLUDE_DEPLOYED` for a fully offline recording (the deployed health segment is then skipped).
 
 ```bash
 (cd web && npm ci --no-audit --no-fund)
@@ -101,20 +102,21 @@ export DEMO_MCP_TOKEN=$(python3 -c 'import json,os; print(json.load(open(os.envi
 Post-produce with FFmpeg: H.264 with faststart, then a cover frame from the title card. Confirm the duration is under 180 seconds and a video stream exists.
 
 ```bash
-ffmpeg -i /tmp/walkthrough.webm -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart docs/demo/walkthrough.mp4
-ffmpeg -ss 4 -i docs/demo/walkthrough.mp4 -frames:v 1 docs/demo/cover.png
+ffmpeg -y -i /tmp/walkthrough.webm -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart docs/demo/walkthrough.mp4
+ffmpeg -y -ss 4 -i docs/demo/walkthrough.mp4 -frames:v 1 docs/demo/cover.png
 ffprobe -v error -show_entries format=duration -show_entries stream=codec_name docs/demo/walkthrough.mp4
+test $(ffprobe -v error -show_entries format=duration -of csv=p=0 docs/demo/walkthrough.mp4 | cut -d. -f1) -lt 180
 ```
 
 Stop the instance and remove its volume and credential directory when done: `docker rm -f ripple-demo`, `docker volume rm ripple-demo-data`, `rm -rf "$run"`.
 
 ### Recording verification, 13 December 2026
 
-Recorded as above from image built from this tree. Actual chapter times are in the [transcript](demo/transcript.md): title 0:00, scheme switch 0:09, Ireland to 0:51, India to 1:19, evidence cards 1:31 and 1:40, MCP 1:51, close 2:05, deployed health 2:13; ffprobe duration 141.3 seconds (2 min 21 sec), 1280×720 H.264, silent with the caption bar carrying the narration. The Ireland card states the honest scope: the video shows the pinned historical replay, while the 13 December 2026 live Ireland trace is separate recorded evidence ([live-ireland.md](live-ireland.md)).
+Recorded as above from image built from this tree. Actual chapter times are in the [transcript](demo/transcript.md): title 0:00, scheme switch 0:09, Ireland to 0:51, India to 1:19, evidence cards 1:31 and 1:40, MCP 1:51, close 2:05, deployed health 2:13; ffprobe duration 140.4 seconds (2 min 20 sec), 1280×720 H.264, silent with the caption bar carrying the narration. The Ireland card states the honest scope: the video shows the pinned historical replay, while the 13 December 2026 live Ireland trace is separate recorded evidence ([live-ireland.md](live-ireland.md)).
 
 Verified before teardown, against the same disposable instance:
 
-- A fresh browser context signed in as the second generated reviewer (`demo-b`) loaded the workspace, and the same browser played `docs/demo/walkthrough.mp4` to completion metadata (duration 141.32 s).
+- A fresh browser context signed in as the second generated reviewer (`demo-b`) loaded the workspace (200; anonymous `/` returned 401), and the re-recorded `docs/demo/walkthrough.mp4` was probed at 140.40 s with its evidence-card frame inspected.
 - An unauthenticated request to `/` returned 401.
 - Extracted frames at the title, case dialogs, Malayalam draft, evidence cards, MCP card and health segment were inspected: no passwords, tokens or private screens appear. The disposable reviewer ID is visible in ordinary UI text (for example "Approved by demo-a"); the account and its volume were destroyed after recording.
 - The generated password and token values do not appear in `web/record-demo.mjs`, `web/package.json` or the chapters output.

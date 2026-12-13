@@ -299,7 +299,7 @@ async function main() {
     <p><strong>SI 401/2023, Article 2:</strong> all 37 words matched the official Irish text.</p>
     <p>Clause SHA-256 <code>4bcc843733d6…b272</code> · Official HTML <code>6aaa8e2954a0…0fdb</code></p>
     <p><strong>gov.ie Department of Health release:</strong> 32-word passage matched, no fallback.</p>
-    <p>Matched passage SHA-256 <code>6478e5a6afb2…36ba</code> · Fresh page <code>642fe4e6bed4…7d04</code></p>
+    <p>Matched passage SHA-256 <code>6478e5a6afb2…36ba</code> · Fresh page <code>642fe4e6bed4…c04d</code></p>
     <p class="small">From the 13 December 2026 live Ireland trace. Full digests and limits: docs/live-ireland.md · docs/discovery.md. This replay session itself stays offline.</p></div></main>
     <div id="demo-caption" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#102f38;color:#ffffff;font:600 19px/1.4 system-ui,sans-serif;padding:12px 28px;text-align:center">Evidence — Wellknown source check: SI 401/2023 and the gov.ie release matched official text (live trace, 13 Dec 2026)</div>
   `))
