@@ -98,8 +98,8 @@ The registry made its own observation. Its **live** label describes endpoint
 reachability. Ripple was running a historical replay. The [anonymous tool
 observation](https://wellknown.network/api/v1/agents/ripple-policy-review/tools)
 had no current schema because authentication remained enabled. The public
-skills are declarations. The [external assistant comparison](https://github.com/nrynss/ripple/issues/58)
-is a separate check.
+skills are declarations. The [external client](#external-replay-verification) checked
+the tool list directly after authentication.
 
 ### Authenticated input schemas
 
@@ -137,3 +137,56 @@ in the [desktop keyring](credentials.md).
    revoke the token map entries as above. Removing the DNS TXT proof alone
    does not withdraw the listing. Review the [ownership instructions](https://wellknown.network/docs/claim)
    before changing the proof. Keep the workspace DNS and shared proxy intact.
+
+## External replay verification
+
+On 13 December 2026 at 05:35:48 UTC, an [external desktop client](../internal/mcp/external.py)
+using Python 3.13.15 and MCP 1.30.0 found Ripple through anonymous Wellknown
+search. It checked the listing ID, endpoint, recent live status, TLS and Bearer
+requirement before connecting to the hosted replay on image `5ad787fcbd06`.
+Both reviewers saw exactly the [nine tools listed above](#authenticated-input-schemas).
+
+The client created one unapproved preview through the API behind the Impact
+screen. It compared the API responses with `get_impact_preview` and
+`explain_case`. This check did not render the screen. Both interfaces reported
+**50 newly eligible, 149 unchanged, one unclear and zero losing eligibility**.
+For SYN-003, both showed a change from ineligible to eligible with identical
+traces and citations. The MCP response omitted the date of birth.
+
+| Value | SHA-256 shared by UI API and MCP |
+|---|---|
+| Run ID as a JSON string | `0945118819225e35ce2e4a9bd44c3d940da9580b9e407939be2a973499fcea91` |
+| SYN-003 object containing `old`, `new`, `old_evidence` and `new_evidence` | `572693f00bd08bc7dbb510af0de2a1ddbba52082c9340489a6c9e3766b005f77` |
+
+The client hashed UTF-8 JSON with sorted keys and compact separators. Compare
+the two interfaces within each run. A new run gets a different ID.
+
+- Missing and invalid tokens both returned HTTP 401 with a Bearer challenge.
+  The second reviewer could neither read the preview nor explain its case.
+- `check_for_updates` succeeded, hit the limit on immediate repeat and
+  succeeded for the second reviewer.
+- `draft_outreach` refused a nonexistent decision on the unapproved run.
+  Even this refusal counted toward the limit. An immediate repeat hit the
+  limit and the second reviewer received the original refusal. The check
+  did not test expiry, create a draft, approve a change or send anything.
+
+An earlier setup request using urllib returned 403 before the probe ran.
+The operator restored the original mounts and repeated setup using httpx.
+For the successful check, the operator added two temporary reviewers to
+copies of the secret maps under `/run` on the host. Afterward the operator
+verified the original mounts, image and volume were back in use. Both
+temporary Basic logins and both Bearer tokens returned 401 at 05:35:57 UTC.
+
+### Repeat with disposable access
+
+1. With deployment access, provision two fresh replay reviewers using
+   temporary copies of the existing secret maps. Keep the originals intact.
+   Confirm the first workspace has no approved amendment.
+2. From the repository root, pipe one JSON object from a secret manager
+   into `uv run internal/mcp/external.py --live`. Supply the first reviewer's
+   `user`, `password` and `token`, plus the second reviewer's `other_token`.
+   Keep values out of command arguments, shell history and logs. The client
+   rejects redirects and requires the exact hosted endpoint.
+3. Even on failure, restore the original mounts, check the image and data
+   volume, remove temporary secret copies and confirm all four temporary
+   credentials return 401. Retain only the scrubbed probe output.
