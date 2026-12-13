@@ -1,6 +1,6 @@
 # Ripple walkthrough
 
-Silent captioned video, 2 minutes 20 seconds (recorded 13 December 2026 against a local packaged replay build). Timestamps below match the on-screen caption bar. **[Packaged build replay · synthetic data]** marks segments filmed in the local replay workspace; **[recorded live evidence]** marks static cards summarising earlier live traces — those provider calls did not happen during this recording; **[live MCP call]** marks the one segment where the recording script called this replay instance's MCP endpoint live and rendered the result. The deployed health segment is labelled where it appears.
+Silent captioned video, 2 minutes 20 seconds (recorded 13 December 2026 against a local packaged replay build). The recorder simulates the reviewer for amendment approval, hold clearance and draft approval. Timestamps below match the on-screen caption bar. **[Packaged build replay · synthetic data]** marks segments filmed in the local replay workspace; **[recorded live evidence]** marks static cards summarising earlier live traces — those provider calls did not happen during this recording; **[live MCP call]** marks the one segment where the recording script called this replay instance's MCP endpoint live and rendered the result. The deployed health segment is labelled where it appears.
 
 ## 00:00  One shared engine, many welfare schemes
 

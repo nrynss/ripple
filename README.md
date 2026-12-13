@@ -4,9 +4,9 @@
 
 [Watch the captioned walkthrough](docs/demo/walkthrough.mp4) · [Read the transcript](docs/demo/transcript.md) · [View the slides](docs/demo/Ripple.pdf) · [Run the demo](docs/demo.md) · [Architecture](docs/architecture.md)
 
-> Final captioned media is being re-recorded under issue #61 to the shared storyboard in [submission.md](docs/submission.md#storyboard-target-chapters) (under three minutes); chapter timestamps there are targets until that video lands at the linked path. The story, cases and evidence below are the ones that video follows.
+> The [2 minute 20 second walkthrough](docs/submission.md#video-chapters) shows a local packaged replay with synthetic cases and scripted reviewer actions. Dated evidence cards show separate live provider runs. The final shot checks the public deployment’s health.
 
-[![Ripple's amendment inbox with a historical replay of senior coverage and a preview of the 200 synthetic households](docs/demo/cover.png)](docs/demo.md)
+[![Ripple title card for the captioned Ireland and India walkthrough](docs/demo/cover.png)](docs/demo.md)
 
 ## Add a scheme: bundle + adapter, engine unchanged
 

@@ -15,19 +15,24 @@
 | Act | Compare every household at one date in either scheme. Keep earlier decisions and hold changed or ambiguous cases after approval. | [Evaluator](evaluator.md), [hold logic](../internal/impact/holds.go), [architecture](architecture.md) |
 | Prove | Match the independent key, refuse stale approval and recover interrupted sandbox cleanup without another execution. | [Replay](../tests/e2e/replay_test.go), [failure injection](../tests/e2e/failure_test.go) |
 
-## Storyboard (target chapters)
+## Video chapters
 
-One final captioned video at [demo/walkthrough.mp4](demo/walkthrough.mp4) — produced under issue #61 — follows this shared storyboard, and the transcript produced under #61 follows the same chapters. Timestamps are targets (total under three minutes); actual timings land with that video. Demonstration stills from a local packaged replay instance are under [demo/stills/](demo/stills/).
+The [captioned recording](demo/walkthrough.mp4) runs 2 minutes 20 seconds.
+The [transcript](demo/transcript.md) includes all 18 chapters. The recorder
+acts as a simulated reviewer in a local packaged replay. The accompanying
+[slides](demo/Ripple.pdf) explain how the ferry test extends the engine.
 
-| Target | Chapter |
+| Start | What the recording shows |
 |---|---|
-| 0:00 | One shared engine, many schemes. The [ferry proof](onboarding-scheme.md) in the accompanying slides shows the data bundle and workspace adapter. |
-| 0:08 | Selector switch IN ↔ IE in the header (jurisdiction, name, date, mode) in one local packaged build. |
-| 0:25 | Ireland: gov.ie historical inbox, cited diff, `SYN-IE-028` 8th-birthday boundary, `SYN-IE-034` unresolved missing-date-of-birth guidance, counts 98/100/2, reviewer approval step. |
-| 0:55 | India: PM-JAY senior expansion review, preview 50/149/1, `SYN-003` boundary, hold clear with reason, Malayalam draft labelled replay-simulated and approve-not-sent. |
-| 1:35 | Evidence cards: Wellknown matched receipts (Ireland live invocations); India [extraction](extraction.md) and [Sandcovery](sandbox-evidence.md) receipts; honest Ireland note — pinned-text extraction attempts refused, fresh-HTML live trace `VERIFIED`, workspace replay uses pinned evidence. |
-| 2:00 | MCP `tools/list` (nine tools) and `explain_case` SYN-003 returning the `scheme: pmjay` envelope. |
-| 2:25 | Close: synthetic cases only, no public-impact claim; licensing and submission decisions stay with the owner. |
+| 0:00 | One shared engine for multiple welfare schemes. |
+| 0:09 | Switch from India to Ireland in one workspace. |
+| 0:18 | Historical gov.ie release, cited changes, preview, the eighth birthday, a missing birth date and approval. |
+| 0:55 | India’s senior expansion, approval, a 70th birthday, hold clearance and a simulated Malayalam draft. Nothing is sent. |
+| 1:31 | Recorded Wellknown retrieval evidence for the Irish order and release. |
+| 1:40 | Earlier [Indian extraction](extraction.md) and [sandbox](sandbox-evidence.md) receipts alongside the [Irish live trace](live-ireland.md). |
+| 1:51 | The recorder calls the local MCP endpoint, lists nine tools and explains SYN-003. |
+| 2:05 | Synthetic data limits. |
+| 2:13 | The public deployment’s health endpoint, separate from the packaged replay. |
 
 ## Human+Tech Week
 
@@ -71,7 +76,7 @@ This inventory covers direct runtime dependencies from [go.mod](../go.mod) and t
 
 - [x] Rebuilt the frontend and both Go binaries from a clean export. [Smoke instructions](demo.md#reproduce-the-evidence) produce a scrubbed JSON manifest.
 - [x] Matched all 200 synthetic outcomes, including the 70th birthday and both missing-date paths. Verified the three separate human decisions and persistence across restarts.
-- [x] Prepared the cover, eight-slide extensibility-led deck, demonstration stills under [demo/stills/](demo/stills/) and the 2 minute 20 second captioned video and transcript (produced under #61 to the [storyboard](#storyboard-target-chapters) above). Browser checks include keyboard navigation on narrow screens.
+- [x] Prepared the cover, eight-slide extensibility-led deck, demonstration stills under [demo/stills/](demo/stills/) and the 2 minute 20 second captioned video and transcript ([video chapters](#video-chapters)). Browser checks include keyboard navigation on narrow screens.
 
 ### Owner actions before publication
 
