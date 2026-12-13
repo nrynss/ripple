@@ -68,6 +68,11 @@ type reviewState struct {
 	Status    string            `json:"status"`
 	// DatedBy supplied the effective date, which the release may not state.
 	DatedBy string `json:"dated_by,omitempty"`
+	// Revision is non-nil whenever the cited release was found in this
+	// state's monitor, with Revised false when its text is still the latest.
+	// Nil means the citation is not a monitored document here (legacy or
+	// synthetic candidates), which approval's evidence checks still cover.
+	Revision *revisionInfo `json:"revision,omitempty"`
 }
 
 func (a *API) reviewState(ctx context.Context, st *schemeState, u Reviewer) (reviewState, error) {
@@ -82,6 +87,13 @@ func (a *API) reviewState(ctx context.Context, st *schemeState, u Reviewer) (rev
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
+	// Revision is reported for approved candidates too, so compute it before
+	// the approval row below shortcuts the evidence checks.
+	revision, err := revisionOf(ctx, st, c)
+	if err != nil {
+		return state, err
+	}
+	state.Revision = revision
 	err = a.db.Reader().QueryRowContext(ctx, `SELECT status FROM approvals WHERE id=?`, c.CandidateCommit).Scan(&state.Status)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return state, err
@@ -146,6 +158,19 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	s, err := a.ownedRun(ctx, st, u, req.RunID)
 	if err != nil || s.Status != "done" {
 		http.Error(w, "preview incomplete", 409)
+		return
+	}
+	// Recheck the cited release now, not as the tab last saw it: a revision
+	// monitored after this tab loaded must not be approved silently. The
+	// refusal mutates nothing, so the draft stays pending and its audit
+	// history is preserved for the reviewer to redraft from the new text.
+	revision, err := revisionOf(ctx, st, c)
+	if err != nil {
+		http.Error(w, "review unavailable", 503)
+		return
+	}
+	if revision != nil && revision.Revised {
+		http.Error(w, "the cited release has been revised since this draft; review the newer text before approval", 409)
 		return
 	}
 	approval, err := st.amendment.Load().activator.Approve(ctx, history.Reviewer{ID: u.ID, Authenticated: true, Human: true}, req)

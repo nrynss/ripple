@@ -46,6 +46,22 @@ new", the last check time and the release. A separate replay workspace was label
 **Historical replay** and showed only the archived PM-JAY release. Replay also
 started and answered a check in a network namespace with only loopback.
 
+## Revised releases
+
+Added 13 December 2026. A draft keeps citing the exact archived text it was
+extracted from, and that evidence never changes. When the monitor later reads
+different text for the same release, the rule review warns before approval:
+it shows when the cited text was published and first seen, when the newer
+text was published and first seen, and links to inspect both. The comparison
+is by extracted text, so a page that only changes its layout or furniture is
+recorded as a duplicate and does not warn. Approval rechecks the cited
+release at the moment it is submitted and refuses (409) if the text has been
+revised, leaving the draft pending and its audit history untouched; a tab
+opened before the revision therefore cannot approve the older text. The way
+forward is to redraft from the latest release in the inbox. Preview runs,
+extraction and assistant reads are not blocked. Historical replay is
+unaffected: its recorded excerpt has no newer monitored text.
+
 ## What the real site does
 
 - Every page has the ETag `XXXXXXXX`. A request with that ETag returned the full page, so conditional reads save nothing today. Ripple ignores that value.
