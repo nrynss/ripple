@@ -1,10 +1,12 @@
 # Architecture
 
-Ripple is one deployed build serving one welfare scheme at a time. The rule
-engine, policy history, approval steps and assistant tools are shared; a
-scheme's manifest, data files and (only for a new source format) a small
-adapter are per-scheme. This page is the map used by the README pitch, the
-slides and the submission package. Final captioned media is produced under
+Ripple shares its rule engine, policy history, approval steps and assistant
+tools across schemes. Each scheme supplies a data bundle for offline
+evaluation and a small Go adapter for workspace replay. A new publisher
+format also needs a monitor source. The [private deployment check](drill-evidence.md#private-hetzner-staging-check)
+verified both schemes in one container. The public replay runs an older release.
+
+Final captioned media is produced under
 issue #61 to the shared storyboard in
 [submission.md](submission.md#storyboard-target-chapters); timestamps there
 are targets until that video lands.
@@ -31,7 +33,7 @@ flowchart TD
         DAPPROVE["Human draft approval<br/>separate decision on<br/>exact wording; never sent"]
         MCP["MCP tools (scoped)<br/>nine tools, envelope names scheme"]
     end
-    REG["Scheme registry + bundles<br/>pmjay (IN) · ireland (IE)<br/>manifest + data files + adapter if needed"]
+    REG["Scheme registry + bundles<br/>pmjay (IN) · ireland (IE)<br/>manifest + data files + workspace adapter"]
     FIB["Fictional ferry bundle (tests only)<br/>proof a third scheme needs no engine change"]
 
     REG -->|"feeds engine per active scheme"| MON
@@ -65,7 +67,7 @@ as follows:
 1. **Scheme registry and bundles** feed the shared engine for whichever
    scheme is active: the registered India bundle (`pmjay`, AB PM-JAY) and
    Ireland bundle (`ireland`, GP Visit Card for children), each a manifest
-   plus data files, plus a small adapter when the source format is new.
+   with data files and a workspace adapter.
    A fictional ferry bundle exists in tests only and proves a third scheme
    runs through the same evaluator binary with no engine change.
 2. **Official sources** — India's Press Information Bureau (PIB) and
@@ -111,11 +113,11 @@ as follows:
 
 ## What is data, what is code
 
-Adding a scheme is mostly data. The full guide is
+Browser releases also require registration, fixture integration and UI labels. The full guide is
 [onboarding-scheme.md](onboarding-scheme.md); [schemes.md](schemes.md)
 describes registration and runtime switching.
 
-| Per scheme: data files only | Per scheme: code, only if needed |
+| Per scheme: data files only | Workspace code and optional extensions |
 |---|---|
 | `scheme.json` manifest (id, fields, invariants, `suite_sha256` pin, file paths, outreach language) | A `scheme.Adapter` supplying `Source`, `Recording` and `Instructions` for workspace replay |
 | Baseline policy quoting its evidence file; reviewed `tests.json` (pinned by digest) and the fixed evaluation date | A new `monitor.Source` only for a publisher shape the monitor does not yet read (today: PIB-shaped pages and gov.ie Department of Health pages) |
@@ -143,27 +145,24 @@ public impact.
 | **Simulated (replay)** | Recorded or fixture providers in the demo | Replay-mode extraction replies, the local evaluator in the browser demo, the simulated Malayalam translation of the reviewed template |
 | **Fallback** | Labelled degraded path, never silent | Direct official retrieval when a discovery provider returns no match (`direct_official_retrieval`); manual-translation queue when a draft cannot be approved |
 
-Live Ireland honesty note: earlier attempts on the pinned archived text
-were refused (local citation failure, then bare `REJECT`/`UNSUPPORTED` at
-independent review) and produced no candidate. The dated #71 trace then
-obtained a `VERIFIED` candidate from fresh gov.ie HTML. The interactive
-workspace replay still uses the pinned historical evidence — the pitch
-keeps those three statements separate.
+The pinned Irish text yielded no verified candidate. Earlier attempts
+included independent review refusals (`REJECT`) and draft generation
+refusals on fresh HTML (`UNSUPPORTED`). The [successful live trace](live-ireland.md)
+used fresh gov.ie HTML. Interactive replay uses the historical recording.
 
 ## Trust boundaries
 
 - **No sending.** Ripple exposes no send operation. Outreach ends at an
   approved draft; approval of an amendment, clearance of a hold and
   approval of a draft are distinct human decisions.
-- **No case data leaves the workspace.** Providers receive only public
-  source text and generic templates with `{{case_id}}` intact. The case
-  identifier is filled locally afterwards; tests pin that no case facts
-  appear in provider requests.
-- **No secrets to providers beyond public text.** Citations are checked
-  against archived bytes locally. Model, sandbox and reviewer credentials
-  stay in the deployment's secret handling (see
-  [credentials.md](credentials.md) and [operations.md](operations.md));
-  evidence records hold digests, shortened IDs and verdicts only.
+- **Provider inputs.** The model receives public evidence and rule context.
+  The translator receives a generic template with `{{case_id}}` intact.
+  Ripple inserts the identifier locally. The [Sandcovery run](live-ireland.md)
+  stages the evaluator, manifest, rules, tests and synthetic cases in an
+  isolated sandbox. The trace verifies destruction afterwards.
+- **Credentials.** The [credential helper](credentials.md) supplies each
+  command with the requested credentials. Published receipts omit secrets
+  and shorten sandbox identifiers.
 - **Scoped assistance.** MCP tools act only on cases the signed-in
   reviewer may see, resolve the active scheme on each call, label every
   result with it, and refuse cross-scheme run and case IDs.

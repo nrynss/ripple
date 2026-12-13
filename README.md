@@ -1,6 +1,6 @@
 # Ripple
 
-**One shared engine, many welfare schemes.** When a welfare rule changes, which decisions need another look? Ripple adds a new scheme as data files plus, only for a new source format, a small adapter — then compares a cited amendment with the previous rule, checks every household and leaves approval with the caseworker. The same deployed build switches between India and Ireland at runtime.
+**One shared engine, many welfare schemes.** When a welfare rule changes, which decisions need another look? Ripple compares a cited amendment with the previous rule across a synthetic caseload and leaves approval with the caseworker. The same build switches between Ireland and India. A third scheme runs through the same engine in tests.
 
 [Watch the captioned walkthrough](docs/demo/walkthrough.mp4) · [Read the transcript](docs/demo/transcript.md) · [View the slides](docs/demo/Ripple.pdf) · [Run the demo](docs/demo.md) · [Architecture](docs/architecture.md)
 
@@ -10,9 +10,9 @@
 
 ## Add a scheme: bundle + adapter, engine unchanged
 
-Ripple reviews one amendment to one scheme at a time. Everything specific to a scheme is its manifest and data files — baseline policy, reviewed test suite (pinned by digest), synthetic cases, evidence documents and outreach templates. A small adapter is needed only for a new source format (today the monitor reads PIB-shaped pages and gov.ie Department of Health pages) or for optional reviewer guidance. See the [scheme guide](docs/schemes.md) and the step-by-step [onboarding guide](docs/onboarding-scheme.md).
+The evaluator reads a data bundle containing the manifest, baseline policy, pinned tests, synthetic cases, evidence and outreach templates. Workspace replay also requires a small Go adapter for the source, recording and drafting instructions. A new publisher format needs a new monitor source. Shipping a scheme in the browser also requires registration, fixtures and scheme-specific labels. See the [scheme guide](docs/schemes.md) and [onboarding steps](docs/onboarding-scheme.md).
 
-That is verified, not asserted. A fictional ferry scheme was onboarded in tests with data files and a test-only adapter and **no changes to shared engine, route, frontend or provider code**; the staged evaluator output for the ferry is `results.json` SHA-256 `cacd9bdae0d2cec62daed44bc2ed6f466347483bf7a7087c7e3531aa29cbc9ac`. One standalone evaluator binary passes all three bundles (PM-JAY `ce477416…364b`, Ireland `38c70d36…c7`, ferry `cacd9bda…bc9ac`; full digests in [onboarding-scheme.md](docs/onboarding-scheme.md#what-this-change-touched-issue-70)):
+The fictional ferry test reuses the PIB source with its own adapter. HTTP replay, approval and standalone evaluation pass with **no changes to shared engine, route, frontend or provider code**. The ferry is test-only. Its staged evaluator output is `results.json` SHA-256 `cacd9bdae0d2cec62daed44bc2ed6f466347483bf7a7087c7e3531aa29cbc9ac`. One standalone evaluator binary passes all three bundles (PM-JAY `ce477416…364b`, Ireland `38c70d36…da7c`, ferry `cacd9bda…bc9ac`; full digests in [onboarding-scheme.md](docs/onboarding-scheme.md#what-this-change-touched-issue-70)):
 
 ```sh
 go test -run TestExtensibility ./tests/e2e -v
@@ -23,6 +23,8 @@ go test -run TestBothCountriesSameEvaluatorBinary ./tests/e2e -v
 ![Ripple header with a closed scheme selector showing the IE label, jurisdiction, scheme name and 11 August 2023 date, with Historical replay and Synthetic data chips](docs/demo/stills/ie-selector.png)
 
 ## One build, two countries
+
+The stills show a local packaged replay. A [private Hetzner check](docs/drill-evidence.md#private-hetzner-staging-check) separately verified both schemes in one deployed container. The public replay runs an older release.
 
 Switching the header selector moves the whole workspace — jurisdiction, name, evaluation date and mode — between the registered schemes (`pmjay`, IN, 2024-10-29; `ireland`, IE, 2023-08-11). State is retained per scheme, only the active scheme polls its source, and every request and MCP result is bound to the active scheme. Both stories below use synthetic cases only; counts describe the invented cases, never measured public impact. This prototype cannot determine actual entitlement.
 
@@ -66,8 +68,8 @@ A reviewer approves the exact previewed version, clears the SYN-003 hold with a 
 Live, historical, simulated and fallback evidence are kept separate everywhere ([architecture](docs/architecture.md#provenance-labels)). Sanitised receipts:
 
 - **Wellknown (live, Ireland)** — actual invocation, not directory discovery alone: FetchRouter matched all 37 words of the S.I. 401/2023 Article 2 clause and a 32-word gov.ie release passage against fresh official fetches on 13 December 2026 ([discovery](docs/discovery.md), [live Ireland](docs/live-ireland.md)). Digests include clause `4bcc8437…3b272`, official HTML `6aaa8e29…150fdb`, gov.ie matched passage `6478e5a6…ba`.
-- **Ireland extraction (live trace, with a refused path kept visible)** — earlier attempts on the pinned archived text were refused (local citation failure; bare `REJECT`/`UNSUPPORTED` at independent review) and produced no candidate. A dated live trace then extracted a candidate from fresh gov.ie HTML that passed independent review (`VERIFIED`), matched the offline evaluator and the answer key in Sandcovery (sandbox `sbx_…7b9883`, destroyed; results digest `3d4fadf1…35f3`), and activated by the simulated reviewer through the normal approval steps in the recorded trace. The interactive replay above still uses pinned historical evidence with recorded providers — it is not presented as a live extraction session.
-- **India extraction + sandbox (live, #59)** — from the pinned PIB excerpt, the live model drafted and reviewed the candidate (`410ab406…e6`), two Sandcovery runs matched the offline result 50/149/1 (results `68b68c5a…7511`; sandboxes `sbx_…707d8f`, `sbx_…14fa26`, both destroyed), and Faceabot produced the Malayalam draft (locally filled, approved in the trace by the simulated reviewer) ([live workflow](docs/live-workflow.md)).
+- **Ireland extraction** — The archived text yielded no verified candidate. Earlier independent reviews returned `REJECT`, and some attempts to generate a draft from HTML returned `UNSUPPORTED`. In the [successful live trace](docs/live-ireland.md), SubQ Savant extracted a candidate from fresh gov.ie HTML and independently returned `VERIFIED`. Sandcovery matched the offline evaluator and the answer key (sandbox `sbx_…7b9883`, destroyed, results digest `3d4fadf1…35f3`). A simulated reviewer activated the amendment. The interactive replay uses pinned historical evidence and recorded providers.
+- **India extraction + sandbox (live, #59)** — from the pinned PIB excerpt, the live model drafted and reviewed the candidate (`410ab406…e6`), two Sandcovery runs matched the offline result 50/149/1 (results `68b68c5a…511a`; sandboxes `sbx_…707d8f`, `sbx_…14fa26`, both destroyed), and Faceabot produced the Malayalam draft (locally filled, approved in the trace by the simulated reviewer) ([live workflow](docs/live-workflow.md)).
 - **MCP (scoped)** — nine tools; a reviewer’s assistant can inspect evidence and request a draft but cannot approve, clear a hold or send. On the local replay instance used for the stills, `explain_case` for SYN-003 returned the envelope `{"mode":"replay","scheme":"pmjay","result":…}` ([recorded values](docs/architecture.md#recorded-mcp-envelope-local-replay-stills-13-december-2026)).
 
 A fallback is labelled where it occurs: PIB corroboration uses `direct_official_retrieval` when the provider returns no match, and replay providers are fixtures, never silent substitutes for the live receipts above.
