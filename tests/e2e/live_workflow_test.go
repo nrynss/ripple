@@ -4,7 +4,7 @@ package e2e
 // real providers and only synthetic cases and public text:
 //
 //	historical extraction (live model) -> cited diff (policy history) ->
-//	live sandbox preview (twice, for repeatability) -> human approval and
+//	live sandbox preview (twice, for repeatability) -> simulated reviewer approval and
 //	activation -> impact apply and case review -> translated draft (live).
 //
 // The amendment source is the pinned historical PIB excerpt, labelled
@@ -58,16 +58,36 @@ import (
 	"github.com/nrynss/ripple/internal/store"
 )
 
+// Keep only numeric accounting fields. Provider extensions to usage may
+// contain arbitrary text and must never be copied to the manifest.
+type lwUsage struct {
+	Input  *uint64  `json:"input_tokens,omitempty"`
+	Output *uint64  `json:"output_tokens,omitempty"`
+	Total  *uint64  `json:"total_tokens,omitempty"`
+	Cost   *float64 `json:"cost,omitempty"`
+}
+
+func TestWorkflowUsageAllowlist(t *testing.T) {
+	var usage lwUsage
+	if err := json.Unmarshal([]byte(`{"input_tokens":1,"output_tokens":2,"total_tokens":3,"cost":0,"extra":{"text":"private"}}`), &usage); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(usage)
+	if err != nil || string(raw) != `{"input_tokens":1,"output_tokens":2,"total_tokens":3,"cost":0}` {
+		t.Fatalf("unexpected usage fields: %s (%v)", raw, err)
+	}
+}
+
 // lwCall is the sanitized record of one real model request: no key, prompt
 // or reply, only a digest prefix of the provider's response ID.
 type lwCall struct {
-	Stage    string          `json:"stage"`
-	At       string          `json:"at"`
-	Seconds  float64         `json:"seconds"`
-	HTTP     int             `json:"http"`
-	Model    string          `json:"model"`
-	Response string          `json:"response_id_sha256_prefix"`
-	Usage    json.RawMessage `json:"usage,omitempty"`
+	Stage    string   `json:"stage"`
+	At       string   `json:"at"`
+	Seconds  float64  `json:"seconds"`
+	HTTP     int      `json:"http"`
+	Model    string   `json:"model"`
+	Response string   `json:"response_id_sha256_prefix"`
+	Usage    *lwUsage `json:"usage,omitempty"`
 }
 
 // lwModelTransport forwards model requests to the provider and fails the
@@ -148,9 +168,11 @@ func (r *lwModelTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	var got struct {
 		ID    string
 		Model string
-		Usage json.RawMessage
+		Usage *lwUsage
 	}
-	_ = json.Unmarshal(raw, &got)
+	if err := json.Unmarshal(raw, &got); err != nil {
+		got.Usage = nil
+	}
 	r.calls = append(r.calls, lwCall{
 		Stage: stage, At: start.UTC().Format(time.RFC3339),
 		Seconds: time.Since(start).Seconds(), HTTP: res.StatusCode,
@@ -250,6 +272,7 @@ func lwSandboxRecord(t *testing.T, stage string, p *impact.Sandcovery, id string
 		if rec.ID != id {
 			continue
 		}
+		lwAssert(t, stage, rec.Status == "destroyed", "provider did not confirm sandbox destruction")
 		out := map[string]any{
 			"id_short":   lwShortID(rec.ID),
 			"status":     rec.Status,
@@ -306,6 +329,44 @@ func lwQuoted(archive documents.Archive, e policy.Evidence) error {
 		return history.ErrPreview
 	}
 	return nil
+}
+
+// The monitor writes a cursor for each release as well as the listing.
+// The most recently saved cursor may therefore be a release.
+func lwListingDigest(ctx context.Context, db *sql.DB, source monitor.Source) (string, error) {
+	var digest string
+	err := db.QueryRowContext(ctx,
+		`SELECT document_sha256 FROM monitor_state WHERE source_url=? AND document_sha256<>''`,
+		monitor.Live+" "+source.Listing()).Scan(&digest)
+	return digest, err
+}
+
+func TestWorkflowListingDigest(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "poll.sqlite"))
+	lwCheck(t, "store", err)
+	defer db.Close()
+	source := monitor.PIB
+	release, err := source.DocumentURL("2069177")
+	lwCheck(t, "release", err)
+	for _, row := range []struct{ key, digest string }{
+		{monitor.Live + " " + source.Listing(), "listing"},
+		{monitor.Live + " " + release, "release"},
+		{monitor.Historical + " " + source.Listing(), "historical"},
+	} {
+		_, err := db.Writer().ExecContext(ctx, `INSERT INTO monitor_state(source_url,document_sha256) VALUES(?,?)`, row.key, row.digest)
+		lwCheck(t, "insert", err)
+	}
+	got, err := lwListingDigest(ctx, db.Reader(), source)
+	lwCheck(t, "listing", err)
+	if got != "listing" {
+		t.Fatalf("unexpected live listing digest: %q", got)
+	}
+	_, err = db.Writer().ExecContext(ctx, `UPDATE monitor_state SET document_sha256='' WHERE source_url=?`, monitor.Live+" "+source.Listing())
+	lwCheck(t, "clear", err)
+	if _, err := lwListingDigest(ctx, db.Reader(), source); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing listing digest: %v", err)
+	}
 }
 
 func TestLiveWorkflow(t *testing.T) {
@@ -749,12 +810,8 @@ func TestLiveWorkflow(t *testing.T) {
 	lwCheck(t, "live-polling", err)
 	lwAssert(t, "live-polling", last != nil && !last.SucceededAt.IsZero(), "listing was not read")
 	lwAssert(t, "live-polling", last.Outcome == monitor.OK, "listing outcome %q, want ok", last.Outcome)
-	var listingDigest string
-	err = pollDB.Reader().QueryRowContext(ctx,
-		`SELECT document_sha256 FROM monitor_state WHERE source_url LIKE 'Live %' AND document_sha256<>'' ORDER BY rowid DESC LIMIT 1`).Scan(&listingDigest)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		lwCheck(t, "live-polling", err)
-	}
+	listingDigest, err := lwListingDigest(ctx, pollDB.Reader(), sch.Source())
+	lwCheck(t, "live-polling", err)
 	addStage(lwStage{
 		Name: "live-polling", Provenance: "live-polling",
 		Outputs: map[string]string{"listing_sha256": listingDigest},

@@ -3,8 +3,8 @@
 Recorded for [T8.8](https://github.com/nrynss/ripple/issues/59). One trace ran
 the integrated service against all 200 synthetic cases with live providers:
 the model drafted the amendment, two [Sandcovery](sandbox-evidence.md)
-sandboxes evaluated it, a human approval activated it, and Faceabot
-translated the outreach draft. No fixture provider stood in for a live one.
+sandboxes evaluated it, a simulated reviewer approved and activated it,
+and Faceabot translated the outreach draft. No fixture provider stood in for a live one.
 Times are UTC. Sandbox IDs are shortened.
 
 ## Provenance stays distinct
@@ -94,12 +94,14 @@ eligibility. The test does not trust the counts alone.
 
 ### Approval, holds and draft
 
-Approval used live pins (evaluator, dataset, scheme manifest and results
-digests above; mode `live`; evaluation date 2024-10-29) and evidence quoted
-from the archive.
+The test invoked `history.Activator` programmatically as a simulated human
+reviewer. This trace did not exercise a browser session. Approval checked
+the evaluator, dataset, scheme manifest and results digests above, mode
+`live`, evaluation date 2024-10-29 and evidence quoted from the archive.
 
 - A deliberately stale approval naming a non-existent run was refused
-  ("no matching verified manifest") and the active pointer did not move.
+  (`ErrUnverified`, no matching verified manifest) and the active pointer did
+  not move. This checks a tampered run ID only.
 - The correct approval is `active`; the merged commit is the candidate.
 - Impact apply recorded 200 cases with **51 initial holds**: the 50 newly
   eligible ("Previous exclusion requires review under the expansion") and
@@ -124,10 +126,11 @@ from the archive.
 
 At 12:56:50 UTC a fresh live monitor read the PIB listing: outcome `ok`,
 16 listed, 1 found (first release read under a `Releases: 1` bound),
-15 remaining, none failed. Listing
-SHA-256 `fc88a5768fa73036e01a9757f9ec7b5cb2f3bd8c09b73d0ff235184114c8c48a`.
-This says nothing about the historical excerpt above; the tracks share no
-store.
+15 remaining, none failed. The original manifest labelled the newest live
+cursor digest (`fc88a576…`) as the listing hash. Reading a release also
+writes a cursor, so the listing hash for that run is unverified. The test
+now requires the digest for the exact live listing URL. The polling store
+is separate from the historical amendment store.
 
 ### Cleanup
 
