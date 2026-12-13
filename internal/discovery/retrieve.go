@@ -25,15 +25,24 @@ const (
 var fetchRouter = Provider{Retrieve, "fetch-router", "https://fetchrouter.dev/mcp", "fetch_page"}
 var pibURL = regexp.MustCompile(`^https://www\.pib\.gov\.in/PressReleasePage\.aspx\?PRID=[0-9]{1,12}&lang=1&reg=3$`)
 
+// govIEURL is the canonical gov.ie Department of Health press-release shape:
+// the strict slug rules the Irish monitor source applies, with a trailing
+// slash and no query. Only the canonical URL is ever sent to the tool.
+var govIEURL = regexp.MustCompile(`^https://www\.gov\.ie/en/department-of-health/press-releases/[a-z0-9]+(?:-[a-z0-9]+)*/$`)
+
 // Keep anchor text without visiting any link in the response.
 var inlineLink = regexp.MustCompile(`\[([^\[\]\n]+)\]\(https?://[^()\s]+\)`)
 
 // VerifyRelease corroborates a passage from an independently archived official
-// release. Only the canonical URL is sent. Never use third-party content to
-// draft an amendment or replace the official archive.
+// release. Only the canonical URL is sent: the Irish order print view, a PIB
+// release page, or a canonical gov.ie Department of Health press release.
+// Never use third-party content to draft an amendment or replace the official
+// archive. For gov.ie (and PIB) releases the caller passes official text that
+// starts at the release body, so the bounded 32-word windows cover the cited
+// passage; the Irish order instead matches its full cited clause.
 func (r Resolver) VerifyRelease(ctx context.Context, officialURL, officialText string) Result {
 	words := strings.Fields(officialText)
-	if (officialURL != IrishOrderURL && !pibURL.MatchString(officialURL)) || len(words) < minPassageWords {
+	if (officialURL != IrishOrderURL && !pibURL.MatchString(officialURL) && !govIEURL.MatchString(officialURL)) || len(words) < minPassageWords {
 		return Result{Fallback: DirectRetrieval, Attempts: []Attempt{{Reason: "official release or passage unavailable"}}}
 	}
 	r.Trusted = []Provider{fetchRouter}
