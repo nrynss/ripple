@@ -42,16 +42,24 @@
   let request = $state(loadAnswers(urlScheme() || undefined))
   // A switch invalidates loads already in flight for the previous scheme.
   let schemeSeq = 0
+  // A failed switch leaves the active scheme (and this selector's old value)
+  // in place; say so visibly instead of failing silently. Cleared by the next
+  // successful switch or workspace load.
+  let switchError = $state('')
   async function switchTo(id: string) {
     const token = ++schemeSeq
     try {
       const w = await switchScheme(id)
       if (token !== schemeSeq) return
+      switchError = ''
       mode = Promise.resolve(w)
       amendment = loadReview()
       request = loadAnswers(w.scheme ?? id)
       replaceSearch(w.scheme ?? id)
-    } catch {}
+    } catch {
+      if (token !== schemeSeq) return
+      switchError = 'Scheme switch failed. Still showing the current scheme.'
+    }
   }
   // A ?scheme= deep link wins over the server's persisted choice when it
   // names a registered scheme; an unknown one is replaced with the active.
@@ -77,6 +85,7 @@
     const next = workspace()
     try {
       const now = await next
+      switchError = ''
       const before = await mode.catch(() => null)
       if (check !== checks) return // a newer check decides
       if (JSON.stringify(now) === JSON.stringify(before)) return
@@ -120,11 +129,14 @@
         {#if w.mode === 'live'}<span><Radio size={15}/>Live</span>{:else}<span><History size={15}/>Historical replay</span>{/if}
         {#if w.scheme}<span>{w.jurisdiction} · {w.name}{#if w.evaluation_date} · {formatDate(w.evaluation_date)}{/if}</span>{/if}
         {#if w.schemes && w.schemes.length > 1}
+          <!-- Remounted on a failed switch so the selector resets to the still-active scheme. -->
+          {#key w.scheme + '|' + (switchError ? 'failed' : '')}
           <label>Scheme
             <select aria-label="Scheme" value={w.scheme} onchange={e => void switchTo(e.currentTarget.value)}>
               {#each w.schemes as s (s.id)}<option value={s.id}>{s.jurisdiction} · {s.name}</option>{/each}
             </select>
           </label>
+          {/key}
         {/if}
       {:catch}
         <span>Mode unavailable</span>
@@ -133,6 +145,7 @@
   </div>
 </header>
 <main class="wrap">
+  {#if switchError}<p role="alert">{switchError}</p>{/if}
   <div class="heading">
     <h1 tabindex="-1" bind:this={heading}>{route.title}</h1>
     {#await mode then w}{#if w.mode === 'replay'}{@const shownDate = w.evaluation_date ?? evidence.evaluation_date}<time datetime={shownDate}><CalendarDays size={17}/>{formatDate(shownDate)}</time>{/if}{:catch}{/await}
@@ -230,3 +243,7 @@
     </section>
   {/await}
 </main>
+
+<style>
+  [role=alert] { color:#9d331d; font-weight:650; margin-top:16px }
+</style>

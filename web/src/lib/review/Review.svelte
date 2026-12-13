@@ -88,7 +88,11 @@
     <p role="alert">Approval blocked. A required clause or its source is unavailable.</p>
   {:else}
     <blockquote>“{c.new_policy.evidence.expansion.passage}”</blockquote>
-    <a href={source} target="_blank" rel="noreferrer">{sourceLabel} <ArrowUpRight size={17}/></a>
+    {#if source}
+      <a href={source} target="_blank" rel="noreferrer">{sourceLabel} <ArrowUpRight size={17}/></a>
+    {:else}
+      <span>{sourceLabel}</span>
+    {/if}
   {/if}
 </section>
 <section>

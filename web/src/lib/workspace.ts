@@ -18,12 +18,18 @@ export type Workspace = {
 // scheme (older servers, standalone example) leave it unset, and every
 // request stays unparameterised exactly as before.
 let current = ''
+// Latest-call-wins sequence for switchScheme: a slow earlier switch response
+// landing after a newer one must not re-pin `current` to its stale scheme,
+// or every later request would be stamped with the wrong ?scheme= and
+// refused as stale. Only the most recent switch may set the pin.
+let switchSeq = 0
 
 export function currentScheme() {
   return current
 }
 
 export function setCurrentScheme(id: string) {
+  switchSeq++
   current = id
 }
 
@@ -54,13 +60,14 @@ export async function workspace(scheme?: string): Promise<Workspace> {
 }
 
 export async function switchScheme(id: string): Promise<Workspace> {
+  const seq = ++switchSeq
   const res = await fetch('/api/scheme', {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ scheme: id }), signal: AbortSignal.timeout(15000),
   })
   if (!res.ok) throw new Error('Scheme switch unavailable')
   const data = await res.json()
-  if (typeof data.scheme === 'string' && data.scheme) current = data.scheme
+  if (seq === switchSeq && typeof data.scheme === 'string' && data.scheme) current = data.scheme
   return data
 }
 

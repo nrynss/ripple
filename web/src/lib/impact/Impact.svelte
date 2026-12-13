@@ -116,7 +116,11 @@
               <p>{citation.passage}</p>
               {#if id === 'expansion'}
                 {@const href = sourceURL(mode, citation.location)}
-                <a {href} rel="noreferrer" target="_blank">{href?.includes('gov.ie') ? 'Department of Health release' : 'PIB' + (mode === 'replay' ? ' · Background, paragraph 1' : ' release')} ↗</a>
+                {#if href}
+                  <a {href} rel="noreferrer" target="_blank">{href.includes('gov.ie') ? 'Department of Health release' : 'PIB' + (mode === 'replay' ? ' · Background, paragraph 1' : ' release')} ↗</a>
+                {:else}
+                  <span>{'PIB' + (mode === 'replay' ? ' · Background, paragraph 1' : ' release')} ↗</span>
+                {/if}
               {:else}
                 <small>Synthetic assumption</small>
               {/if}

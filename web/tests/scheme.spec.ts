@@ -80,6 +80,75 @@ test('scheme selector switches by keyboard, preserves the route and survives rel
   await expect(page.getByText('200 synthetic households')).toBeVisible()
 })
 
+test('a failed scheme switch alerts and resets the selector to the active scheme', async ({ page }) => {
+  let active = 'pmjay'
+  let fail = true
+  await page.route('**/api/workspace*', r => r.fulfill({ json: workspaceFor(active) }))
+  await page.route('**/api/scheme', r => {
+    if (fail) return r.fulfill({ status: 503, body: 'scheme switch unavailable' })
+    active = r.request().postDataJSON().scheme
+    return r.fulfill({ json: workspaceFor(active) })
+  })
+  await page.route('**/api/review*', r => r.fulfill({ json: reviewFor(active) }))
+
+  await page.goto('/#review')
+  const selector = page.getByLabel('Scheme')
+  await expect(selector).toHaveValue('pmjay')
+
+  await selector.selectOption('ireland')
+  await expect(page.getByRole('alert')).toContainText(/Scheme switch failed/)
+  await expect(selector).toHaveValue('pmjay')
+
+  // The next successful switch clears the alert.
+  fail = false
+  await selector.selectOption('ireland')
+  await expect(selector).toHaveValue('ireland', { timeout: 10000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('a slow earlier switch response does not re-pin the current scheme', async ({ page }) => {
+  let active = 'pmjay'
+  let releaseIreland!: () => void
+  let markIrelandEntered!: () => void
+  const irelandHeld = new Promise<void>(resolve => { releaseIreland = resolve })
+  const irelandEntered = new Promise<void>(resolve => { markIrelandEntered = resolve })
+  const reviewSchemes: string[] = []
+  await page.route('**/api/workspace*', r => r.fulfill({ json: workspaceFor(active) }))
+  await page.route('**/api/scheme', async r => {
+    const id = r.request().postDataJSON().scheme
+    if (id === 'ireland') {
+      markIrelandEntered()
+      await irelandHeld
+      return r.fulfill({ json: workspaceFor('ireland') })
+    }
+    active = id
+    return r.fulfill({ json: workspaceFor(active) })
+  })
+  await page.route('**/api/review*', r => {
+    reviewSchemes.push(new URL(r.request().url()).searchParams.get('scheme') ?? '')
+    return r.fulfill({ json: reviewFor(active) })
+  })
+
+  await page.goto('/#review')
+  await expect(page.getByLabel('Scheme')).toHaveValue('pmjay')
+
+  // Start a switch to Ireland that the server answers only late, then a
+  // newer switch back to PM-JAY that answers at once (URL gains ?scheme=
+  // only when the newer response is applied).
+  await page.getByLabel('Scheme').selectOption('ireland')
+  await irelandEntered
+  await page.getByLabel('Scheme').selectOption('pmjay')
+  await expect(page).toHaveURL(/scheme=pmjay/)
+
+  // The stale Ireland response now lands; it must not re-pin the scheme
+  // stamped onto later requests.
+  releaseIreland()
+  await page.waitForTimeout(300)
+  await page.getByRole('link', { name: 'Inbox' }).click()
+  await expect.poll(() => reviewSchemes.at(-1)).toBe('pmjay')
+  await expect(page.getByLabel('Scheme')).toHaveValue('pmjay')
+})
+
 test('the selector stays hidden without a schemes list', async ({ page }) => {
   await page.route('**/api/workspace*', r => r.fulfill({ json: { mode: 'replay', amendment: true, unavailable: [] } }))
   await page.route('**/api/review*', r => r.fulfill({ json: reviewFor('pmjay') }))

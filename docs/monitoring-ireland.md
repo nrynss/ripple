@@ -12,7 +12,8 @@ acts on — the monitor compares extracted text, as it does for PIB.
 The probe record below remains the #66 history of the same day. App
 workspace selection still chooses PM-JAY only (`Get(PMJAY)` in
 `internal/app/routes.go`; selection between schemes is
-[#68](https://github.com/nrynss/ripple/issues/68)), and the web live form
+[#68](https://github.com/nrynss/ripple/issues/68) — superseded by #68, which
+landed runtime scheme selection), and the web live form
 and discovery `VerifyRelease` remain PIB-shaped; those are prerequisites
 for a live Irish workspace, not for registration.
 
