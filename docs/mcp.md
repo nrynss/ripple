@@ -15,10 +15,11 @@ The server accepts 32–128 characters from letters, digits, period, underscore
 and hyphen. It rejects duplicate tokens, unknown users and reuse of any UI
 password. Unconfigured reviewers have no MCP access.
 
-Inject the map at startup from a private secret store. For a container, adapt
-the entrypoint to read the map from a protected secret mount before starting
-Ripple. Do not place it in Compose, git, images, command arguments or URLs.
-Rotate or revoke a token by replacing the map and restarting the service.
+Inject the map at startup from a private secret store. The [Compose deployment](operations.md#deploy-behind-an-existing-tls-proxy)
+mounts `RIPPLE_MCP_TOKENS_FILE` at `/run/secrets/mcp-tokens.json` for
+the entrypoint. Keep token values out of Compose, git, images, command
+arguments and URLs. Replace the map and recreate the container after rotation
+or revocation so it mounts the new file.
 
 Use an MCP client supporting custom headers. Point it at the approved HTTPS
 origin plus `/mcp` and supply `Authorization: Bearer <token>` on every request.

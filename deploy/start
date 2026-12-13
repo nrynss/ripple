@@ -4,7 +4,23 @@ umask 077
 cd /opt/ripple
 sha256sum -c ripple-eval.sha256
 if [ -n "${RIPPLE_TENANT:-}" ]; then
+  if [ "${RIPPLE_SECRET_MODE:-}" ] && [ "$RIPPLE_SECRET_MODE" != "${RIPPLE_MODE:-}" ]; then
+    echo "RIPPLE_MODE does not match the selected Compose files" >&2
+    exit 1
+  fi
   RIPPLE_REVIEWERS=$(cat /run/secrets/reviewers.json)
   export RIPPLE_REVIEWERS
+  if [ "${RIPPLE_SECRET_MODE:-}" ] || [ -f /run/secrets/mcp-tokens.json ]; then
+    RIPPLE_MCP_TOKENS=$(cat /run/secrets/mcp-tokens.json)
+    : "${RIPPLE_MCP_TOKENS:?Empty assistant token file}"
+    export RIPPLE_MCP_TOKENS
+  fi
+  if [ "${RIPPLE_SECRET_MODE:-}" = live ]; then
+    OPENCODE_API_KEY=$(cat /run/secrets/opencode)
+    SANDCOVERY_API_KEY=$(cat /run/secrets/sandcovery)
+    : "${OPENCODE_API_KEY:?Empty model key file}"
+    : "${SANDCOVERY_API_KEY:?Empty sandbox key file}"
+    export OPENCODE_API_KEY SANDCOVERY_API_KEY
+  fi
 fi
 exec ./ripple

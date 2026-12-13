@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -12,8 +13,8 @@ import urllib.error
 import urllib.request
 
 
-def docker(*args):
-    return subprocess.check_output(["docker", *args], text=True).strip()
+def docker(*args, env=None):
+    return subprocess.check_output(["docker", *args], text=True, env=env).strip()
 
 
 def wait_for(probe):
@@ -27,15 +28,49 @@ def wait_for(probe):
     raise RuntimeError("timeout waiting for replay")
 
 
+def check_compose(image, work):
+    base = Path(__file__).resolve().parent
+    options = ["compose", "-p", "smoke", "-f", str(base / "compose.yaml")]
+    for mode in ("replay", "live"):
+        env = dict(os.environ, RIPPLE_IMAGE=image, RIPPLE_HOST="smoke.invalid",
+                   RIPPLE_MODE=mode, RIPPLE_TENANT="smoke", TRAEFIK_NETWORK="smoke",
+                   RIPPLE_REVIEWERS_FILE=str(work / "reviewers.json"),
+                   RIPPLE_MCP_TOKENS_FILE=str(work / "mcp-tokens.json"),
+                   OPENCODE_API_KEY_FILE=str(work / "opencode"),
+                   SANDCOVERY_API_KEY_FILE=str(work / "sandcovery"))
+        if mode == "live":
+            options.extend(["-f", str(base / "live.yaml")])
+        config = json.loads(docker(*options, "--env-file", "/dev/null",
+                                   "config", "--format", "json", env=env))
+        service = config["services"]["ripple"]
+        assert service["environment"] == {"RIPPLE_MODE": mode, "RIPPLE_SECRET_MODE": mode,
+                                          "RIPPLE_TENANT": "smoke"}
+        assert service["labels"]["traefik.http.routers.ripple.tls.certresolver"] == "letsencrypt"
+        assert not service.get("ports")
+        volume = "state" if mode == "replay" else "live_state"
+        assert [(v["source"], v["target"]) for v in service["volumes"]] == [(volume, "/data")]
+        targets = {"reviewers.json", "mcp-tokens.json"}
+        if mode == "live":
+            targets.update({"opencode", "sandcovery"})
+        assert {s["target"] for s in service["secrets"]} == targets
+
+
 def verify(image, work):
     password = secrets.token_hex(24)
     credentials = work / "reviewers.json"
     credentials.write_text(json.dumps({"smoke": password}))
-    # Only this disposable credential is world-readable inside the private
+    token = secrets.token_hex(32)
+    tokens = work / "mcp-tokens.json"
+    tokens.write_text(json.dumps({"smoke": token}))
+    # Only disposable credentials are world-readable inside the private
     # temporary directory. The image runs as uid 10001.
     credentials.chmod(0o444)
+    tokens.chmod(0o444)
+    check_compose(image, work)
     cid = docker("run", "-d", "--rm", "--read-only", "--tmpfs", "/tmp",
                  "--mount", f"type=bind,src={credentials},dst=/run/secrets/reviewers.json,readonly",
+                 "--mount", f"type=bind,src={tokens},dst=/run/secrets/mcp-tokens.json,readonly",
+                 "-e", "RIPPLE_SECRET_MODE=replay",
                  "--mount", "type=volume,dst=/data", "-e", "RIPPLE_TENANT=smoke", "-e", "RIPPLE_MODE=replay",
                  "-p", "127.0.0.1::8080", image)
     try:
@@ -56,6 +91,14 @@ def verify(image, work):
             return json.loads(request("/health", login=False))["status"] == "ok"
 
         wait_for(ready)
+        docker("exec", cid, "test", "-s", "/etc/ssl/certs/ca-certificates.crt")
+        req = urllib.request.Request("http://" + address + "/mcp",
+                                     data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                                     headers={"Accept": "application/json, text/event-stream",
+                                              "Content-Type": "application/json",
+                                              "Authorization": "Bearer " + token})
+        with client.open(req, timeout=3) as res:
+            assert "explain_case" in {t["name"] for t in json.load(res)["result"]["tools"]}
         try:
             request("/", login=False)
         except urllib.error.HTTPError as exc:

@@ -41,6 +41,7 @@ RUN CGO_ENABLED=1 go build -mod=readonly -trimpath -o /out/ripple ./cmd/ripple
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 WORKDIR /opt/ripple
+COPY --from=service /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=service /out/ripple .
 COPY --from=evaluator /out/ ./
 COPY deploy/start .

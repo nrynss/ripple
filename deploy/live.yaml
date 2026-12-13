@@ -1,0 +1,20 @@
+# Apply with compose.yaml only for a verified live release.
+services:
+  ripple:
+    environment:
+      RIPPLE_SECRET_MODE: live
+    volumes:
+      - live_state:/data
+    secrets:
+      - source: opencode
+        target: opencode
+      - source: sandcovery
+        target: sandcovery
+
+secrets:
+  opencode:
+    file: ${OPENCODE_API_KEY_FILE:?Set the absolute path to the live model key}
+  sandcovery:
+    file: ${SANDCOVERY_API_KEY_FILE:?Set the absolute path to the live sandbox key}
+volumes:
+  live_state:
