@@ -15,8 +15,8 @@ including a coding agent, should use it instead of calling `secret-tool`.
 | `WELLKNOWN_API_KEY` | `service wellknown kind api-key` | Registering and managing Ripple's listing |
 | `WELLKNOWN_CLAIM_URL` | `service wellknown kind claim-url` | Ownership claim, issued at registration |
 
-Wellknown search is anonymous. A translation provider will be chosen through
-Wellknown and also needs no key.
+Wellknown search and [Faceabot translation](translation.md) are anonymous.
+Neither requires the Wellknown listing key.
 
 ## Run a command with a credential
 

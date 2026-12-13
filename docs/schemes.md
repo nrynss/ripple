@@ -18,7 +18,7 @@ The manifest lists every other file by its path from the repository root.
 | `files.tests` | The reviewed test suite and its fixed evaluation date |
 | `files.cases` | Synthetic cases only |
 | `files.evidence` | The documents that the earlier rule quotes |
-| `outreach.locales` | One template per language. `en` is required. |
+| `outreach.locales` | One template per language. `en` is required. Include `{{case_id}}` exactly once in each template. No other slots are supported. |
 
 ## Manifest
 

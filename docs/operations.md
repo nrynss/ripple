@@ -14,12 +14,25 @@ job progress, in run manifests and in every [assistant result](mcp.md#tool-contr
 | Source | The archived PM-JAY release | Official PIB releases, on a [schedule](#check-the-official-source) or on request |
 | Extraction | Recorded replies | SubQ Savant, with `OPENCODE_API_KEY` |
 | Sandbox | The linked evaluator, in process | Sandcovery, with `SANDCOVERY_API_KEY` |
-| Translation | A local fixture | Manual queue until a provider is approved |
+| Translation | A local fixture | [Faceabot via Wellknown](translation.md), with manual fallback |
 
 Replay ignores provider keys in the environment and makes no network calls.
 Live lists each missing setting under **Unavailable** and keeps the rest of the
 workspace and `/health` running. It never shows replay data in place of a
 missing result.
+
+### Review a Malayalam draft
+
+After approval of the amendment, clear a newly eligible case's hold with a
+reason. In Outreach, choose **Open draft**. In live mode, creating a draft
+can call Faceabot through Wellknown. Only the generic English template and
+language codes leave Ripple. The assistant's draft tool uses the same path.
+
+Compare the English and Malayalam before choosing **Approve draft**. Check
+that people aged exactly 70 are included. If the wording is wrong, leave the
+draft unapproved. The manual queue has no approval action. A change to the
+source wording regenerates a pending draft on open. Approved history retains
+the original wording and reviewer. Ripple has no delivery operation.
 
 ### Verify a public release
 

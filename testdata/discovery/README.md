@@ -18,8 +18,9 @@ translation and direct official retrieval. No provider was invoked.
 
 Only operators can configure trusted adapters. Pin the capability, registry
 handle, complete public HTTPS endpoint and tool name in `Resolver.Trusted`.
-The current adapters expect string inputs named `url` for retrieval or
-`text` and `target_language` for translation. Call `Resolver.Use` with a
+The synthetic tools expect `url` for retrieval or `text` and `target_language`
+for translation. The [live translator](../../docs/translation.md) pins its own
+schema with `text`, `source_lang` and `target_lang`. Call `Resolver.Use` with a
 bounded, credential-free adapter that refuses redirects. Always check
 `Result.Fallback` before consuming any returned data. The selected tool
 and its evidence remain available for audit if invocation failed.

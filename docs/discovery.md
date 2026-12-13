@@ -94,4 +94,6 @@ polls do not call the provider. The inbox reports a 32-word passage match or
 the direct source fallback. The result is temporary and specific to that
 archive entry. A passage match does not validate every claim or prove that
 the release is still current. Only the official archive feeds drafting.
-Translation stays in the manual queue. Replay makes no external calls.
+This retrieval probe still uses an empty translator allowlist. The later
+[translation check](translation.md) exercises the dedicated Faceabot adapter.
+Replay makes no external calls.
