@@ -351,6 +351,60 @@ func TestProposalResumes(t *testing.T) {
 	}
 }
 
+func TestDraftReplacementRollback(t *testing.T) {
+	a, s := openExtracting(t, t.TempDir(), &official{text: quote})
+	request(t, s, "alice", "POST", "/api/amendments", "first", ask, 202)
+	first := settled(t, s)
+	if first.Status != agent.Reviewed {
+		t.Fatalf("first draft: %+v", first)
+	}
+	st := a.active()
+	previous := st.amendment.Load()
+	db := a.db.Writer()
+	// Stage a different reading and an unrelated scheme's reviewed row.
+	if _, err := db.Exec(`INSERT INTO extractions(id,reviewer,scheme,request_key,release_id,effective_from,status,stage,source_sha256,candidate_json,started_at)
+ SELECT 'next',reviewer,scheme,'second',release_id,effective_from,?,'proposal',source_sha256,replace(candidate_json,'"gte"','"gt"'),started_at
+ FROM extractions WHERE id=?`, proposing, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO extractions(id,reviewer,scheme,request_key,release_id,effective_from,status,stage,started_at)
+ SELECT 'other',reviewer,'ireland',request_key,release_id,effective_from,status,stage,started_at FROM extractions WHERE id=?`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Abort the second UPDATE, after the new draft has been marked reviewed.
+	if _, err := db.Exec(`CREATE TRIGGER reject_replacement BEFORE UPDATE OF status ON extractions
+ WHEN NEW.status='replaced' BEGIN SELECT RAISE(ABORT,'replacement blocked'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.adopt(t.Context(), st, "next"); err == nil || !strings.Contains(err.Error(), "replacement blocked") {
+		t.Fatalf("replacement failure: %v", err)
+	}
+	check := func(id, want string) {
+		t.Helper()
+		var status string
+		if err := a.db.Reader().QueryRow("SELECT status FROM extractions WHERE id=?", id).Scan(&status); err != nil || status != want {
+			t.Fatalf("%s: got %q, want %q (%v)", id, status, want, err)
+		}
+	}
+	check("next", proposing)
+	check(first.ID, agent.Reviewed)
+	if st.amendment.Load() != previous {
+		t.Fatal("failed adoption published the replacement")
+	}
+	if _, err := db.Exec("DROP TRIGGER reject_replacement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.adopt(t.Context(), st, "next"); err != nil {
+		t.Fatal(err)
+	}
+	check("next", agent.Reviewed)
+	check(first.ID, replaced)
+	check("other", agent.Reviewed)
+	if st.current().CandidateCommit == previous.candidate.CandidateCommit {
+		t.Fatal("successful adoption kept the previous amendment")
+	}
+}
+
 // A wrong first reading must not stop a later one of the same release and date.
 func TestReplaceUnapprovedDraft(t *testing.T) {
 	dir := t.TempDir()

@@ -24,14 +24,14 @@ func (a *API) quoted(st *schemeState, e policy.Evidence) error {
 	return nil
 }
 
-// openApproval makes a proposed amendment reviewable. verify checks its public
+// prepareApproval verifies a proposal before its caller publishes it. verify checks its public
 // evidence against the archive, and runs again on approval. The earlier
 // rule and its evidence come from the scheme in both modes. confirmedBy names the person who
 // supplied the effective date, if the release did not.
-func (a *API) openApproval(ctx context.Context, st *schemeState, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) error {
+func (a *API) prepareApproval(ctx context.Context, st *schemeState, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) (*amendment, error) {
 	for _, source := range st.scheme.Evidence {
 		if _, err := st.archive.Put(source); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	activator := &history.Activator{
@@ -47,19 +47,18 @@ func (a *API) openApproval(ctx context.Context, st *schemeState, c history.Candi
 		},
 	}
 	if err := activator.ReconcileScheme(ctx, st.scheme.ID); err != nil {
-		return err
+		return nil, err
 	}
 	id, err := a.activeRunOf(ctx, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if id != "" {
 		if err := impact.Apply(ctx, a.db, c.Scheme, a.workloadOf(st, c, id)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	st.amendment.Store(&amendment{c, activator, confirmedBy})
-	return nil
+	return &amendment{c, activator, confirmedBy}, nil
 }
 
 type reviewState struct {
