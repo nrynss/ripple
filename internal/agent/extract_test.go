@@ -200,10 +200,11 @@ func TestPromptsMatchLiveEvidence(t *testing.T) {
 	}
 }
 
-// A scheme whose earlier rule this drafting format cannot hold sends nothing.
+// A scheme whose earlier rule this drafting format cannot hold sends nothing:
+// a baseline carrying an expansion predicate is not baseline-only.
 func TestUnusableInstructions(t *testing.T) {
 	c, m, digest, _, _ := fixture(t)
-	c.Instructions.Baseline.Expression = policy.Expr{Op: "any", Children: []policy.Expr{c.Instructions.Baseline.Expression}}
+	c.Instructions.Baseline.Expression = policy.Expr{Op: "any", Children: []policy.Expr{c.Instructions.Baseline.Expression, {Op: "lt", Field: "age_on_date", Value: json.Number("8"), ClauseID: "expansion"}}}
 	c.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("sent a prompt"); return nil, nil })
 	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
 		t.Fatal(got)
@@ -295,5 +296,124 @@ func TestLongReleaseIsQuick(t *testing.T) {
 	conditional(strings.Repeat("Go. A ", 22000)+"aged 70", "aged 70")
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatal("condition check took", took)
+	}
+}
+
+func compositeBaseline() (policy.Expr, policy.Expr, policy.Expr) {
+	underSix := policy.Expr{Op: "lt", Field: "age_on_date", Value: json.Number("6"), ClauseID: "baseline"}
+	other := policy.Expr{Op: "eq", Field: "other_route", Value: true, ClauseID: "baseline"}
+	return policy.Expr{Op: "any", Children: []policy.Expr{underSix, other}}, underSix, other
+}
+
+func TestUsableCompositeBaseline(t *testing.T) {
+	fields := map[string]string{"date_of_birth": "date", "other_route": "boolean", "under_six_card": "boolean"}
+	composite, underSix, other := compositeBaseline()
+	base := policy.Policy{Version: "baseline", Fields: fields, Evidence: map[string]policy.Evidence{"baseline": {Passage: "p", SourceSHA256: strings.Repeat("a", 64), Location: "l"}}, Expression: composite}
+	usableWith := func(e policy.Expr) bool {
+		b := base
+		b.Expression = e
+		return Instructions{Programme: "X", Topic: "Y", Fields: fields, Baseline: b}.usable()
+	}
+	expansion := policy.Expr{Op: "lt", Field: "age_on_date", Value: json.Number("8"), ClauseID: "expansion"}
+	for name, e := range map[string]policy.Expr{
+		"composite":       composite,
+		"nested":          {Op: "any", Children: []policy.Expr{{Op: "any", Children: []policy.Expr{underSix}}, other}},
+		"not":             {Op: "not", Children: []policy.Expr{underSix}},
+		"single baseline": underSix,
+	} {
+		if !usableWith(e) {
+			t.Errorf("%s composite baseline not usable", name)
+		}
+	}
+	for name, e := range map[string]policy.Expr{
+		"stray expansion leaf": {Op: "any", Children: []policy.Expr{underSix, expansion}},
+		"empty logical":        {Op: "any"},
+		"expansion leaf":       expansion,
+	} {
+		if usableWith(e) {
+			t.Errorf("%s baseline usable", name)
+		}
+	}
+	// The PM-JAY single-leaf baseline stays usable, exactly as before.
+	if !senior(t).usable() {
+		t.Fatal("PM-JAY leaf baseline not usable")
+	}
+}
+
+func TestCitedCompositeBaseline(t *testing.T) {
+	earlier, underSix, _ := compositeBaseline()
+	expansion := policy.Expr{Op: "lt", Field: "age_on_date", Value: json.Number("8"), ClauseID: "expansion"}
+	amended := policy.Expr{Op: "any", Children: []policy.Expr{earlier, expansion}}
+	const passage = "children aged under 8 in Ireland"
+	if !cited(amended, earlier, passage) {
+		t.Fatal("verbatim composite baseline not cited")
+	}
+	if !cited(earlier, earlier, "") {
+		t.Fatal("baseline copied at the root not cited")
+	}
+	stray := policy.Expr{Op: "any", Children: []policy.Expr{underSix, expansion}}
+	if cited(stray, earlier, passage) {
+		t.Fatal("stray baseline leaf cited as the whole earlier rule")
+	}
+	alteredLeaf := policy.Expr{Op: "lt", Field: "age_on_date", Value: json.Number("7"), ClauseID: "baseline"}
+	altered := policy.Expr{Op: "any", Children: []policy.Expr{{Op: "any", Children: []policy.Expr{alteredLeaf, earlier.Children[1]}}, expansion}}
+	if cited(altered, earlier, passage) {
+		t.Fatal("altered baseline subtree cited")
+	}
+	// PM-JAY leaf behaviour is unchanged.
+	pmEarlier := senior(t).Baseline.Expression
+	pmExpansion := policy.Expr{Op: "gte", Field: "age_on_date", Value: json.Number("70"), ClauseID: "expansion"}
+	pmAmended := policy.Expr{Op: "any", Children: []policy.Expr{pmEarlier, pmExpansion}}
+	if !cited(pmAmended, pmEarlier, "aged 70 years and above") {
+		t.Fatal("PM-JAY leaf baseline not cited")
+	}
+	pmStray := policy.Expr{Op: "any", Children: []policy.Expr{{Op: "eq", Field: "previously_eligible", Value: false, ClauseID: "baseline"}, pmExpansion}}
+	if cited(pmStray, pmEarlier, "aged 70 years and above") {
+		t.Fatal("altered PM-JAY baseline leaf cited")
+	}
+}
+
+func TestAcknowledgedExclusion(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/rules/new-policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := policy.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		opening      = "Today, the Prime Minister launched expansion of health coverage to all senior citizens aged 70 years and above. It helps many families."
+		acknowledged = " This count excludes children who hold a medical card."
+		unrelated    = " This count excludes children in another scheme."
+		phraseOnly   = " Medical card holders are mentioned here."
+		reason       = "the release mentions an exclusion that a rule cannot hold"
+	)
+	for _, tc := range []struct {
+		name         string
+		text         string
+		acknowledged []string
+		want         string
+	}{
+		{"declared phrase in the exclusion sentence", opening + acknowledged, []string{"hold a medical card"}, ""},
+		{"declared phrase matches case-insensitively", opening + acknowledged, []string{"MEDICAL CARD"}, ""},
+		{"no declaration", opening + acknowledged, nil, reason},
+		{"phrase in a different sentence", opening + unrelated + phraseOnly, []string{"hold a medical card"}, reason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := publicInput{
+				Text:              tc.text,
+				Source:            candidate.Evidence["expansion"].SourceSHA256,
+				Location:          candidate.Evidence["expansion"].Location,
+				Fields:            candidate.Fields,
+				Baseline:          candidate.Evidence["baseline"],
+				DemonstrationDate: candidate.EffectiveFrom,
+				earlier:           senior(t).Baseline.Expression,
+				acknowledged:      tc.acknowledged,
+			}
+			if got := in.check(candidate); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
