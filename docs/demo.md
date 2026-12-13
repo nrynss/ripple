@@ -85,7 +85,7 @@ docker run -d --rm --name ripple-demo --read-only --tmpfs /tmp \
   --mount type=volume,src=ripple-demo-data,dst=/data \
   -e RIPPLE_TENANT=demo -e RIPPLE_MODE=replay \
   -p 127.0.0.1:18743:8080 ripple:local
-curl -fsS http://127.0.0.1:18743/health
+for i in $(seq 1 20); do curl -fsS http://127.0.0.1:18743/health && break; sleep 0.5; done
 ```
 
 Record from `web/` after `npm ci` and `npx playwright install chromium`
