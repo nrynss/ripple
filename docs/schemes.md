@@ -67,3 +67,21 @@ approve another.
 The evaluator's [test](../internal/evalrun/scheme_test.go) runs a fictional ferry
 discount with different facts and a different threshold. It uses no code specific
 to that scheme.
+
+## Upgrade a workspace created before scheme manifests
+
+Stop the service and back up the whole data directory, including policy history,
+the operations database and archived documents. Test on a restored copy with the
+same tenant and mode. Finish any scheduled or interrupted activation on the old
+release first. An unapproved four-input preview needs a fresh run before approval.
+
+For an already active PM-JAY amendment, Ripple checks the archived four-input
+report against its original binding, the human approval and the active commit.
+The first scheme-aware PM-JAY manifest must reproduce the same inputs, traces
+and verdicts in the old report format. The stored approval, original evaluator
+hash, decisions, evidence and clearance audit remain intact. This compatibility
+path cannot authorize another approval or transfer one to another scheme.
+
+Check the active run, counts and a previously cleared case after restart. If
+verification fails, keep the workspace offline and restore the backup with its
+matching service and evaluator. Never edit stored digests to force an upgrade.

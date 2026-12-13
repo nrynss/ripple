@@ -145,6 +145,16 @@ func (r *Runner) Verify(ctx context.Context, w Workload, result Execution) (Mani
 // and for runs recorded before reports named their scheme.
 // Approval must also compare pinned hashes with current candidate and inputs.
 func LoadManifest(ctx context.Context, db *sqlite.DB, id string) (Manifest, error) {
+	return loadManifest(ctx, db, id, false)
+}
+
+// LoadForDisplay also accepts the historical format for an already active
+// decision. Never use this path for a new approval or a pending intent.
+func LoadForDisplay(ctx context.Context, db *sqlite.DB, id string) (Manifest, error) {
+	return loadManifest(ctx, db, id, true)
+}
+
+func loadManifest(ctx context.Context, db *sqlite.DB, id string, history bool) (Manifest, error) {
 	var m Manifest
 	var data []byte
 	var binding string
@@ -156,7 +166,14 @@ func LoadManifest(ctx context.Context, db *sqlite.DB, id string) (Manifest, erro
 	if err != nil {
 		return Manifest{}, errors.Join(ErrUnverified, err)
 	}
-	if digest(data) != m.OutputSHA256 || json.Unmarshal(data, &m.Report) != nil || !passed(m.Report) || m.Report.Scheme == "" || m.binding() != binding || m.Report.EvaluationDate != m.EvaluationDate || m.Report.InputSHA256[evalrun.CasesFile] != m.DatasetSHA256 {
+	if digest(data) != m.OutputSHA256 || json.Unmarshal(data, &m.Report) != nil || !passed(m.Report) || m.Report.EvaluationDate != m.EvaluationDate || m.Report.InputSHA256[evalrun.CasesFile] != m.DatasetSHA256 {
+		return Manifest{}, ErrUnverified
+	}
+	if m.Report.Scheme == "" {
+		if !history || !m.legacyActive(ctx, db, binding) {
+			return Manifest{}, ErrUnverified
+		}
+	} else if m.binding() != binding {
 		return Manifest{}, ErrUnverified
 	}
 	return m, nil
