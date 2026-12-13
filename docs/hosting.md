@@ -28,7 +28,7 @@ Preserve storage and the existing DNS record. For subsequent promotion, the
 rollback target is the replay digest and volume above. Follow the
 [live promotion and rollback procedure](operations.md#promote-a-verified-live-release)
 after [provider verification](https://github.com/nrynss/ripple/issues/59).
-Restore testing is tracked in [#60](https://github.com/nrynss/ripple/issues/60).
+Restore testing is recorded in the [13 December 2026 drill evidence](drill-evidence.md) for [#60](https://github.com/nrynss/ripple/issues/60).
 
 ## External checks
 

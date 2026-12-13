@@ -340,5 +340,6 @@ Running the scratch artifact with Docker networking disabled produced a
 passing report with SHA-256
 `51ba7445c6bf2c10cfc0fab56a4c0b5afdebf63380db02ac28b62ba00d6c7a27`.
 Recompute both hashes for each release. Compose configuration validation
-passed locally. The TLS proxy, live providers and off-host restore remain
-deployment checks.
+passed locally. The TLS proxy and live providers remain deployment checks;
+the [deployed-service drill](drill-evidence.md) recorded restart, backup and
+isolated restore on 13 December 2026.

@@ -77,3 +77,5 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Restart the packaged replay
         run: python3 deploy/smoke.py ripple:ci
+      - name: Exercise interruption, backup and isolated restore
+        run: python3 deploy/drill.py ripple:ci
