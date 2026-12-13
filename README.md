@@ -21,6 +21,8 @@ All 200 outcomes match an [independent answer key](testdata/cases/answers.json).
 
 ## Try it
 
+[Open the hosted replay](https://ripple.nryn.dev/) with a reviewer login or [check its public health](https://ripple.nryn.dev/health). See the [deployment checks](docs/hosting.md) for the release and access details.
+
 [Start the authenticated workspace](docs/demo.md#start-the-workspace) to inspect a diff, run the preview, approve the exact version and clear a hold with a reason. The Malayalam draft needs separate approval. Ripple has no send operation.
 
 For a headless check from the repository root, use Linux amd64, Go 1.27.1 or newer, a C compiler and zlib development headers. The initial build needs access to Go modules.

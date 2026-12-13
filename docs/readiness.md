@@ -3,7 +3,7 @@
 Recorded for [T8.1](https://github.com/nrynss/ripple/issues/49) with the
 [preflight](credentials.md#check-readiness) between 16:55 and 17:15 UTC, plus a read-only look
 at the deployment host. No prompt was sent, no sandbox was created and no DNS
-record was changed. The DNS row was updated later that day. Live work stays blocked where a row says so.
+record was changed. The DNS row was updated later that day. This table records preflight status. The [13 December deployment](hosting.md) supersedes the DNS, TLS and assistant startup rows. Hosted credentials are separate from the desktop keyring.
 
 | Dependency | Status | Evidence or gap | Owner and resolution |
 |---|---|---|---|

@@ -30,7 +30,7 @@ A first pilot could pair an NGO benefits desk with a programme specialist. Start
 | Keel and Sandcovery | One [live evaluation](sandbox-evidence.md) matched the offline result on all 200 cases, and the sandbox was destroyed. [Runner tests](../internal/impact/runner_test.go) exercise staging, cancellation and cleanup through a fake provider. The replay UI uses the linked Go evaluator in process. |
 | Wellknown | [Anonymous live search](../testdata/discovery/README.md) returned five candidates each for translation and retrieval. No endpoint was approved or invoked. [Outreach replay](../internal/outreach/replay.go) simulates discovery and Malayalam translation. It fills case values locally. |
 | MCP | The [Python SDK check](mcp.md#verify-interoperability) listed all nine tools and matched the UI's run ID and counts over loopback. No external registration took place. |
-| Delivery | [Docker smoke](../deploy/smoke.py) verified authentication, preview, restart persistence and evaluator integrity. [CI](../.github/workflows/verify.yml) runs browser, race, evaluator and container checks. The local demo requires a reviewer login. No public deployment was made. |
+| Delivery | [Docker smoke](../deploy/smoke.py) verified authentication, preview, restart persistence and evaluator integrity. [CI](../.github/workflows/verify.yml) runs browser, race, evaluator and container checks. The [hosted replay](https://ripple.nryn.dev/) requires reviewer access. [Deployment evidence](hosting.md) covers HTTPS, authentication, streaming and restart. |
 
 ## Contribution and licence inventory
 
@@ -59,6 +59,6 @@ This inventory covers direct runtime dependencies from [go.mod](../go.mod) and t
 
 - [ ] Check the [official event page](https://lablab.build/ai-hackathons/agent-stack-48-ai-agents-hackathon) for final rules, build window, media limits and deadline. The project plan lists 13 December 2026 at 21:30 IST.
 - [ ] Select a project licence. Ripple has no root licence file yet. Review transitive and container notices, font and icon credits, source excerpt permissions and media rights. Audit the complete Git history, build logs and media for credentials and private records before approving public visibility.
-- [ ] Approve a public repository and a separate HTTPS demo URL. Follow [deployment and rollback checks](operations.md), provision limited reviewer access and verify links outside the development account. The loopback address is for local evaluation only.
+- [ ] Approve repository publication and the demo URL for submission. Arrange individual reviewer access and verify the links from the intended review network. The loopback address is for local evaluation only.
 - [ ] If claiming live integrations, obtain permission and capture dated, scrubbed evidence of provider use, limits and cleanup. Verify any [Wellknown listing](mcp.md#optional-wellknown-publication) from an external client. Label any remaining simulations explicitly.
 - [ ] Enter the track and special category above. Suggested tags include Go, Svelte, Keel and MCP. Describe Sandcovery, Wellknown and SubQ Savant according to the verified scope. Upload the assets, verify permissions on all links, obtain the owner's approval and submit.
