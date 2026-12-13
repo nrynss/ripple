@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "ferry",
+  "version": "1",
+  "name": "Ferry Discount (fictional)",
+  "jurisdiction": "XX",
+  "fields": {
+    "resident": {
+      "type": "boolean",
+      "required": true
+    },
+    "date_of_birth": {
+      "type": "date"
+    }
+  },
+  "invariants": [
+    {
+      "kind": "preserves_coverage",
+      "given": {
+        "resident": true
+      },
+      "seed": 20260101
+    }
+  ],
+  "suite_sha256": "dfd1bd6e239f6627503b00a9ee90ef1c8289fadfd315a84378fdab148cb06d1a",
+  "files": {
+    "baseline": "tests/e2e/testdata/fictional/old-policy.json",
+    "tests": "tests/e2e/testdata/fictional/tests.json",
+    "cases": "tests/e2e/testdata/fictional/cases.json",
+    "evidence": [
+      "tests/e2e/testdata/fictional/evidence.txt"
+    ]
+  },
+  "outreach": {
+    "language": "en",
+    "locales": {
+      "en": "tests/e2e/testdata/fictional/outreach.en.txt"
+    }
+  }
+}

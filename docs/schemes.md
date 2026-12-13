@@ -94,6 +94,10 @@ and layout versions are refused, so it cannot carry code or expressions. A
    [fixtures.go](../fixtures.go).
 4. Run `go test ./internal/scheme ./internal/evalrun`.
 
+A worked third-scheme proof — a fictional ferry scheme onboarded with data
+files and a test-only adapter, with no shared-code edits — is in
+[onboarding-scheme](onboarding-scheme.md).
+
 Loading fails if any part disagrees with the manifest, such as a changed test
 suite, a case that is not marked synthetic or a quotation missing from the evidence.
 The registry refuses a missing or duplicate ID.

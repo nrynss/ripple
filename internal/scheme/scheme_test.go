@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -353,5 +356,154 @@ func TestIrelandInclusiveUpperBoundMutant(t *testing.T) {
 	// inclusive mutant wrongly makes that child eligible.
 	if want := "expected ineligible/ineligible, got ineligible/eligible"; !strings.Contains(report.Reason, want) {
 		t.Fatalf("mutant reason %q does not contain %q", report.Reason, want)
+	}
+}
+
+type pmjayCaseRow struct {
+	ID         string  `json:"id"`
+	Synthetic  bool    `json:"synthetic"`
+	DOB        *string `json:"date_of_birth"`
+	Previously bool    `json:"previously_eligible"`
+}
+
+type pmjayAnswerRow struct {
+	ID        string `json:"id"`
+	Synthetic bool   `json:"synthetic"`
+	Old       string `json:"old"`
+	New       string `json:"new"`
+	Group     string `json:"group"`
+}
+
+// TestPMJAYMatchesAnswers is the PM-JAY counterpart of
+// TestIrelandMatchesAnswers: the registered baseline and its recorded
+// amendment, evaluated at the scheme's fixed date, reproduce every
+// hand-labelled answer for the 200 synthetic cases.
+func TestPMJAYMatchesAnswers(t *testing.T) {
+	r, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Get(PMJAY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.EvaluationDate != "2024-10-29" {
+		t.Fatalf("evaluation date %s", s.EvaluationDate)
+	}
+	recording, err := s.Recording()
+	if err != nil {
+		t.Fatal(err)
+	}
+	amended, err := policy.Parse(recording.Rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawCases, err := fs.ReadFile(ripple.Replay, "testdata/cases/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The PM-JAY answer key is not part of the embedded replay FS, so
+	// read it from the repository tree. Resolve the root from this test
+	// file's location, not the working directory, so a compiled test
+	// binary run from any cwd still finds it.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate scheme_test.go for the repository root")
+	}
+	answersPath := filepath.Join(filepath.Dir(thisFile), "..", "..", "testdata", "cases", "answers.json")
+	if _, err := os.Stat(answersPath); err != nil {
+		// A -trimpath build records the module path instead of a
+		// filesystem path for this file, so the Caller-derived root
+		// does not exist. Fall back to walking up from the working
+		// and executable directories to the tree holding this test.
+		findRoot := func(start string) string {
+			dir, err := filepath.Abs(start)
+			if err != nil {
+				return ""
+			}
+			for {
+				if _, err := os.Stat(filepath.Join(dir, "internal", "scheme", "scheme_test.go")); err == nil {
+					return filepath.Join(dir, "testdata", "cases", "answers.json")
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					return ""
+				}
+				dir = parent
+			}
+		}
+		answersPath = findRoot(".")
+		if answersPath == "" {
+			if exe, err := os.Executable(); err == nil {
+				answersPath = findRoot(filepath.Dir(exe))
+			}
+		}
+		if answersPath == "" {
+			t.Fatal("cannot locate testdata/cases/answers.json from scheme_test.go")
+		}
+	}
+	rawAnswers, err := os.ReadFile(answersPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []pmjayCaseRow
+	if err := json.Unmarshal(rawCases, &cases); err != nil {
+		t.Fatal(err)
+	}
+	var answers []pmjayAnswerRow
+	if err := json.Unmarshal(rawAnswers, &answers); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 200 || len(answers) != 200 {
+		t.Fatalf("got %d cases and %d answers", len(cases), len(answers))
+	}
+	byID := map[string]pmjayAnswerRow{}
+	groups := map[string]int{}
+	for _, a := range answers {
+		if !a.Synthetic {
+			t.Fatalf("answer %s is not synthetic", a.ID)
+		}
+		if _, dup := byID[a.ID]; dup {
+			t.Fatalf("duplicate answer %s", a.ID)
+		}
+		byID[a.ID] = a
+		groups[a.Group]++
+	}
+	wantGroups := map[string]int{"newly_eligible": 50, "unchanged": 149, "unclear": 1}
+	if len(groups) != len(wantGroups) {
+		t.Fatalf("groups %v", groups)
+	}
+	for group, want := range wantGroups {
+		if groups[group] != want {
+			t.Errorf("group %s got %d want %d", group, groups[group], want)
+		}
+	}
+	for _, c := range cases {
+		answer, ok := byID[c.ID]
+		if !ok || !c.Synthetic {
+			t.Fatalf("case %s has no synthetic answer", c.ID)
+		}
+		delete(byID, c.ID)
+		facts := map[string]any{"previously_eligible": c.Previously}
+		if c.DOB != nil {
+			facts["date_of_birth"] = *c.DOB
+		}
+		old, err := policy.Evaluate(s.Baseline, facts, "2024-10-29")
+		if err != nil {
+			t.Fatalf("%s old: %v", c.ID, err)
+		}
+		next, err := policy.Evaluate(amended, facts, "2024-10-29")
+		if err != nil {
+			t.Fatalf("%s new: %v", c.ID, err)
+		}
+		if string(old.Verdict) != answer.Old || string(next.Verdict) != answer.New {
+			t.Errorf("%s got %s/%s want %s/%s", c.ID, old.Verdict, next.Verdict, answer.Old, answer.New)
+		}
+		if old.Verdict == policy.Eligible && next.Verdict != policy.Eligible {
+			t.Errorf("%s lost coverage", c.ID)
+		}
+	}
+	if len(byID) != 0 {
+		t.Fatalf("%d answers had no case", len(byID))
 	}
 }

@@ -39,6 +39,7 @@ jobs:
         run: python3 scripts/credentials_test.py
       - name: Run the standalone Linux evaluator without the host
         run: |
+          root=$PWD
           stage=$(mktemp -d)
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o "$stage/ripple-eval" ./cmd/ripple-eval
           cp schemes/pmjay/scheme.json testdata/rules/{old,new}-policy.json testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage"
@@ -48,6 +49,12 @@ jobs:
           sha256sum ripple-eval results.json > hashes
           ./ripple-eval run
           sha256sum -c hashes
+          jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json
+          stage2=$(mktemp -d)
+          cp "$root/schemes/ireland/scheme.json" "$root/schemes/ireland/old-policy.json" "$root/schemes/ireland/new-policy.json" "$root/schemes/ireland/tests.json" "$root/testdata/cases/ireland/cases.json" "$stage2"
+          cp "$stage/ripple-eval" "$stage2"
+          cd "$stage2"
+          ./ripple-eval run
           jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json
 
   # Runs beside the tests because it takes longer than all of them together.
