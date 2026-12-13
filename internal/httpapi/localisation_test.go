@@ -49,7 +49,7 @@ func TestIrelandGuidanceAndOutreach(t *testing.T) {
 		{"SYN-IE-005", "none", []string{"already has an under-six GP visit card", "does not need to register again"}},
 		{"SYN-IE-028", "none", []string{"11 August 2023", "does not apply"}},
 		{"SYN-IE-003", "none", []string{"already covered another way"}},
-		{"SYN-IE-034", "unclear", []string{"date of birth is missing"}},
+		{"SYN-IE-034", "unclear", []string{"missing or cannot be read", "confirm the facts"}},
 	} {
 		raw := request(t, s, "alice", "GET", base+"/cases/"+tc.id, "", "", 200)
 		var view caseView

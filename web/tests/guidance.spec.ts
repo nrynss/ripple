@@ -149,6 +149,7 @@ test('Irish outreach shows the guidance above the reviewed English draft', async
   await expect(page.getByRole('link', { name: /HSE: GP visit cards for children under 8/ })).toHaveAttribute('href', hseLink)
   await expect(page.locator('blockquote[lang=en]')).toContainText('Case SYN-IE-008.')
   await expect(page.getByText('reviewed template · Case ID inserted locally')).toBeVisible()
-  await page.getByRole('button', { name: 'Approve draft' }).click()
+  await page.getByRole('button', { name: 'Approve draft' }).focus()
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('status')).toContainText('Approved by alice')
 })

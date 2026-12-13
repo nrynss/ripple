@@ -93,12 +93,20 @@ func TestIrelandGuidanceBoundaries(t *testing.T) {
 		link     bool
 	}{
 		{"other route without a date of birth", facts(nil, false, true), evalDate, "none", []string{"already covered another way", "does not need to register"}, false},
+		{"other route with malformed date of birth", facts("2017-13-01", false, true), evalDate, "none", []string{"already covered another way", "does not need to register"}, false},
 		{"other route overrides registration", facts("2017-08-12", false, true), evalDate, "none", []string{"does not need to register"}, false},
-		{"missing date of birth", facts(nil, false, false), evalDate, "unclear", []string{"date of birth is missing"}, false},
-		{"malformed date of birth", facts("2017-13-01", false, false), evalDate, "unclear", []string{"cannot be read"}, false},
-		{"malformed other route", facts("2017-08-11", false, "yes"), evalDate, "unclear", nil, false},
-		{"malformed card flag", facts("2017-07-01", "yes", false), evalDate, "unclear", nil, false},
-		{"malformed evaluation date", facts("2017-07-01", true, false), "2023/08/11", "unclear", nil, false},
+		{"missing date of birth", facts(nil, false, false), evalDate, "unclear", []string{"missing or cannot be read", "confirm the facts"}, false},
+		{"malformed date of birth", facts("2017-13-01", false, false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"signed month in date of birth", facts("2017-+8-11", false, false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"date of birth day after evaluation without card", facts("2023-08-12", false, false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"date of birth day after evaluation with card", facts("2023-08-12", true, false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"far future date of birth", facts("2035-01-01", false, false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"malformed other route", facts("2017-08-11", false, "yes"), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"malformed card flag under eight", facts("2017-07-01", "yes", false), evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"missing card flag under eight", map[string]any{"date_of_birth": "2017-08-11", "other_route": false}, evalDate, "unclear", []string{"missing or cannot be read"}, false},
+		{"malformed card flag at eight or older", facts("2015-08-11", "yes", false), evalDate, "none", []string{"8 or older", "does not apply"}, false},
+		{"missing card flag at eight or older", map[string]any{"date_of_birth": "2014-01-01", "other_route": false}, evalDate, "none", []string{"8 or older", "does not apply"}, false},
+		{"malformed evaluation date", facts("2017-07-01", true, false), "2023/08/11", "unclear", []string{"missing or cannot be read"}, false},
 		{"sixth birthday today with card", facts("2017-08-11", true, false), evalDate, "extended", []string{"on or after 1 July 2023", "extended automatically", "does not need to register"}, true},
 		{"sixth birthday today without card", facts("2017-08-11", false, false), evalDate, "register", []string{"needs to be registered for an under-8s GP visit card"}, true},
 		{"eighth birthday today", facts("2015-08-11", false, false), evalDate, "none", []string{"On 11 August 2023 the child is 8 or older", "does not apply"}, false},
@@ -131,6 +139,69 @@ func TestIrelandGuidanceBoundaries(t *testing.T) {
 						t.Errorf("%s body instructs registration: %q", tc.want, got.Body)
 					}
 				}
+			}
+		})
+	}
+}
+
+// Unclear copy is cause-generic: it must not blame a specific fact
+// (above all the date of birth) whatever was missing or malformed, and
+// must not instruct the family to register. Short-circuited facts are
+// pinned here as well as in the boundary table above.
+func TestIrelandGuidanceUnclearCopyAndShortCircuits(t *testing.T) {
+	const evalDate = "2023-08-11"
+	unclearCases := []struct {
+		name  string
+		facts map[string]any
+		eval  string
+	}{
+		{"malformed other route with valid date of birth", map[string]any{"date_of_birth": "2017-08-11", "under_six_card": false, "other_route": "yes"}, evalDate},
+		{"missing date of birth", map[string]any{"under_six_card": false, "other_route": false}, evalDate},
+		{"malformed date of birth", map[string]any{"date_of_birth": "2017-13-01", "under_six_card": false, "other_route": false}, evalDate},
+		{"signed date of birth", map[string]any{"date_of_birth": "2017-+8-11", "under_six_card": false, "other_route": false}, evalDate},
+		{"future date of birth", map[string]any{"date_of_birth": "2023-08-12", "under_six_card": true, "other_route": false}, evalDate},
+		{"malformed card under eight", map[string]any{"date_of_birth": "2017-07-01", "under_six_card": "yes", "other_route": false}, evalDate},
+		{"missing card under eight", map[string]any{"date_of_birth": "2017-07-01", "other_route": false}, evalDate},
+		{"malformed evaluation date", map[string]any{"date_of_birth": "2017-07-01", "under_six_card": true, "other_route": false}, "2023/08/11"},
+	}
+	for _, tc := range unclearCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := (ireland{}).Guidance(tc.facts, tc.eval)
+			if !ok || got.FollowUp != "unclear" {
+				t.Fatalf("got %+v ok=%v, want unclear", got, ok)
+			}
+			if got.Title != "Registration guidance is unclear" {
+				t.Errorf("title = %q, want cause-generic unclear title", got.Title)
+			}
+			for _, forbidden := range []string{
+				"date of birth is missing", "date of birth needed", "date of birth",
+				"needs to be registered", "must register", "needs to register",
+			} {
+				if strings.Contains(got.Body, forbidden) {
+					t.Errorf("unclear body must not contain %q: %q", forbidden, got.Body)
+				}
+			}
+			if got.Link != "" || got.LinkLabel != "" {
+				t.Errorf("unclear guidance unexpectedly links %q/%q", got.Link, got.LinkLabel)
+			}
+		})
+	}
+
+	shortCircuits := []struct {
+		name  string
+		facts map[string]any
+		eval  string
+	}{
+		{"malformed date of birth with other route", map[string]any{"date_of_birth": "not-a-date", "under_six_card": "yes", "other_route": true}, evalDate},
+		{"future date of birth with other route", map[string]any{"date_of_birth": "2035-01-01", "under_six_card": false, "other_route": true}, evalDate},
+		{"malformed card at eight or older", map[string]any{"date_of_birth": "2015-08-11", "under_six_card": "yes", "other_route": false}, evalDate},
+		{"missing card at eight or older", map[string]any{"date_of_birth": "2015-08-11", "other_route": false}, evalDate},
+	}
+	for _, tc := range shortCircuits {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := (ireland{}).Guidance(tc.facts, tc.eval)
+			if !ok || got.FollowUp != "none" {
+				t.Fatalf("got %+v ok=%v, want none (short-circuit)", got, ok)
 			}
 		})
 	}

@@ -47,7 +47,7 @@ same ownership checks, verified manifest and run ID.
 | get_impact_preview | `{}` | Run ID, counts, mode and active flag |
 | explain_case | `{"run_id":"<run>","case_id":"SYN-003"}` | Decision, both traces and cited evidence, plus reviewer `guidance` when the active scheme supplies it (Ireland; absent for PM-JAY) |
 | list_stale_decisions | `{}` | Unresolved holds for the active owned run |
-| draft_outreach | `{"run_id":"<run>","case_id":"SYN-003","decision_id":"<decision>"}` | Malayalam draft or manual queue |
+| draft_outreach | `{"run_id":"<run>","case_id":"SYN-003","decision_id":"<decision>"}` | Scheme-language reviewed-template draft or manual queue (Ireland returns the English reviewed-template draft) |
 | get_policy_history | `{}` | The two replay versions, commit IDs and activation status |
 
 Use the current decision ID from `explain_case` after a human clears a

@@ -36,12 +36,26 @@ const (
 // facts that are missing or malformed yield "unclear", never register or
 // extended. Registration advice is only given where the documented
 // extension does not apply.
+//
+// Consulted-facts order (short-circuits are part of the contract):
+//
+//  1. other_route: missing or non-boolean -> unclear; true -> none
+//     (date_of_birth, under_six_card and the evaluation date are not
+//     consulted).
+//  2. date_of_birth: missing, malformed, or after the evaluation date
+//     -> unclear (a malformed evaluation date also yields unclear).
+//  3. age >= 8 at the evaluation date -> none (under_six_card is not
+//     consulted).
+//  4. under_six_card: missing or non-boolean where consulted (age < 8)
+//     -> unclear.
+//  5. age < 6: card -> none, no card -> register. Ages 6-7: card and
+//     turned 6 on/after 2023-07-01 -> extended, otherwise register.
 func (ireland) Guidance(facts map[string]any, evaluationDate string) (Guidance, bool) {
 	unclear := Guidance{
 		FollowUp: "unclear",
-		Title:    "Follow-up unclear — date of birth needed",
-		Body: "The date of birth is missing or cannot be read, so a caseworker needs to confirm it before advising the family whether " +
-			"registration is needed or an existing card will be extended automatically. Do not tell the family to register until the date of birth is confirmed.",
+		Title:    "Registration guidance is unclear",
+		Body: "The available case facts are missing or cannot be read, so we cannot tell whether this family needs registration " +
+			"or their card continues automatically. A caseworker should confirm the facts.",
 	}
 	other, ok := facts["other_route"].(bool)
 	if !ok {
@@ -65,6 +79,9 @@ func (ireland) Guidance(facts map[string]any, evaluationDate string) (Guidance, 
 	}
 	evalOn, ok := parseCivil(evaluationDate)
 	if !ok {
+		return unclear, true
+	}
+	if evalOn.before(dob) {
 		return unclear, true
 	}
 	age := completedYears(dob, evalOn)
@@ -139,6 +156,13 @@ func (c civilDate) before(o civilDate) bool {
 func parseCivil(s string) (civilDate, bool) {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
 		return civilDate{}, false
+	}
+	// Digit-only segments: strconv.Atoi would otherwise accept signs
+	// such as "+8" or "-1".
+	for _, i := range []int{0, 1, 2, 3, 5, 6, 8, 9} {
+		if s[i] < '0' || s[i] > '9' {
+			return civilDate{}, false
+		}
 	}
 	y, e1 := strconv.Atoi(s[:4])
 	m, e2 := strconv.Atoi(s[5:7])
