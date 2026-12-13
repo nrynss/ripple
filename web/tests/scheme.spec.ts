@@ -189,3 +189,44 @@ test('a pending or failed deep link keeps the confirmed workspace counts', async
   await expect(page.getByLabel('Scheme')).toHaveValue('pmjay')
   await expect(page.locator('dl dd')).toHaveText(['50', '149', '1', '0'])
 })
+
+test('a historical provider receipt belongs to the Irish inbox and stays separate from current availability', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 })
+  let active = 'ireland'
+  let live = false
+  const workspace = () => live
+    ? { ...workspaceFor(active), mode: 'live', amendment: false, unavailable: [{ capability: 'sandbox', reason: 'Sandbox key unavailable' }] }
+    : workspaceFor(active)
+  await page.route('**/api/workspace*', r => r.fulfill({ json: workspace() }))
+  await page.route('**/api/scheme', r => {
+    active = r.request().postDataJSON().scheme
+    return r.fulfill({ json: workspace() })
+  })
+  await page.route('**/api/review*', r => r.fulfill({ json: reviewFor(active) }))
+  await page.route('**/api/monitor*', r => r.fulfill({ json: { mode: 'live', every_seconds: 0, last_check: null, documents: [] } }))
+  await page.route('**/api/amendments*', r => r.fulfill({ json: [] }))
+
+  await page.goto('/#inbox')
+  const summary = page.locator('summary').filter({ hasText: 'Past provider verification' })
+  const report = page.getByRole('link', { name: 'Read the verification report' })
+  await expect(summary).toBeVisible()
+  await expect(report).toBeHidden()
+  await summary.press('Enter')
+  await expect(report).toHaveAttribute('href', 'https://github.com/nrynss/ripple/blob/main/docs/live-ireland.md')
+  const receipt = page.locator('details').filter({ has: summary })
+  await expect(receipt).toContainText('separate run')
+  await expect(receipt).toContainText(/FetchRouter.*Wellknown.*SubQ Savant.*VERIFIED.*Sandcovery.*live-ireland-20261213T152136.*sandbox destruction/s)
+  await expect(receipt).toContainText('3d4fadf1612531b2673ad00ced101aa149bb4763a98d550f0e358e75985b35f3')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+
+  await page.getByLabel('Scheme').selectOption('pmjay')
+  await expect(page.getByLabel('Scheme')).toHaveValue('pmjay')
+  await expect(summary).toHaveCount(0)
+
+  live = true
+  await page.getByLabel('Scheme').selectOption('ireland')
+  await expect(page.getByText('Sandbox key unavailable')).toBeVisible()
+  await summary.press('Enter')
+  await expect(report).toBeVisible()
+  await expect(page.getByText('Sandbox key unavailable')).toBeVisible()
+})
