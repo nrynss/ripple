@@ -55,10 +55,10 @@ So the Irish source sends a browser user agent and the monitor disables
 HTTP/2 for it (`Source.HTTP1Only`), including pinning TLS ALPN to
 `http/1.1` — a cloned default transport otherwise still offers `h2` by
 ALPN, and gov.ie then answers in HTTP/2 frames the HTTP/1.1 client cannot
-read (seen live, then fixed and re-verified). This reads public pages
-only; it does
-not bypass any sign-in. If the WAF changes its challenge, fetches will fail
-visibly (the check records the failure) rather than record wrong evidence.
+read (seen live, then fixed and re-verified). This reads public pages only;
+it does not bypass any sign-in. If the WAF changes its challenge, fetches
+will fail visibly (the check records the failure) rather than record wrong
+evidence.
 
 ## Historical replay pin
 
@@ -143,6 +143,6 @@ to name no publisher; no consumer asserted the old PIB text.
   `pib.gov.in` locations, and discovery's Wellknown retrieval
   (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
   only PIB release URLs (plus the one pinned Irish statute-book URL).
-Generalising those — or routing them by scheme
-  — is a prerequisite before registering Ireland in
+  Generalising those — or routing them by scheme — is a prerequisite
+  before registering Ireland in
   [T9.4](https://github.com/nrynss/ripple/issues/67).
