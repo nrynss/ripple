@@ -7,10 +7,14 @@ export type Row = { id: string, decision_id?: string, group: Group, held: boolea
 export type Summary = { run_id: string, active: boolean, cases: Row[], counts: Record<Group, number> }
 type Evidence = Record<string, { passage: string, location: string }>
 type Result = { verdict: string, matched: string[], failed: string[], missing: string[] }
+export type Guidance = {
+  follow_up: string, title: string, body: string, link?: string, link_label?: string
+}
 export type Detail = Row & {
   run_id: string, date_of_birth: string | null, old: Result, new: Result,
   old_evidence: Evidence, new_evidence: Evidence, hold_reason?: string,
-  previous_verdict?: string, cleared_by?: string, clearance_reason?: string
+  previous_verdict?: string, cleared_by?: string, clearance_reason?: string,
+  guidance?: Guidance
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -37,7 +41,8 @@ export async function summary(answers: Answer[]): Promise<Summary | null> {
 }
 
 export function caseURL(run: string, id: string) {
-  return withScheme('/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id))
+  // get and post add the scheme after any action suffix.
+  return '/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id)
 }
 
 export function age(dob: string, evaluationDate = '2024-10-29') {

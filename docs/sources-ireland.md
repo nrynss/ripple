@@ -130,7 +130,9 @@ Eligibility and follow-up are separate answers. `follow_up` is one of:
 - `extended`: the existing card would be extended automatically.
 - `none`: no follow-up for this card. The child has one, is covered another way, or
   is too old for it.
-- `unclear`: the date of birth is missing.
+- `unclear`: in this synthetic set, the date of birth is missing and no
+  other route covers the child (see Registration guidance below for the
+  full consulted-facts order).
 
 | ID | Date of birth | Age | Under-six card | Other route | Old | New | Group | Follow-up |
 |---|---|---|---|---|---|---|---|---|
@@ -206,6 +208,77 @@ pairs at the sixth and eighth birthdays; an inclusive-bound mutant
 (`lte(age_on_date, 8)`) fails that suite; and the one `cmd/ripple-eval`
 binary passes both this scheme (11 August 2023) and PM-JAY (29 October 2024)
 in `tests/e2e`.
+
+## Registration guidance (T9.7, #69)
+
+The case detail shows the reviewer why a family needs registration
+guidance, or why an existing card continues, before they speak to the
+family. This is the optional `Guidance` capability in
+`scheme.GuidanceAdapter`; the Ireland adapter implements it and PM-JAY does
+not, so the PM-JAY panel stays absent. Guidance is reviewer advice only:
+it never changes the eligibility verdict, and neither policy reads
+`under_six_card`. It uses only the documented facts on the synthetic
+record (`date_of_birth`, `under_six_card`, `other_route`) at the scheme
+evaluation date, 11 August 2023.
+
+Guidance consults facts in the following order, and a fact after a
+short-circuit is not consulted. Missing or malformed facts yield
+`unclear` only where they are actually consulted, never a guessed
+`register` or `extended`:
+
+1. `other_route` missing or not a boolean -> `unclear`; `other_route`
+   true -> `none` (`date_of_birth`, `under_six_card` and the evaluation
+   date are not consulted).
+2. `date_of_birth` missing, malformed (digit-only `YYYY-MM-DD` segments;
+   signs such as `+8` are rejected), or after the evaluation date ->
+   `unclear`. A malformed evaluation date also yields `unclear`.
+3. Age 8 or older at the evaluation date -> `none` (`under_six_card` is
+   not consulted).
+4. `under_six_card` missing or not a boolean, where consulted (age
+   under 8) -> `unclear`.
+5. Age under 6: card -> `none`, no card -> `register`. Age 6 or 7:
+   card and turned 6 on or after 1 July 2023 -> `extended`, otherwise
+   `register`.
+
+The `unclear` title and body are cause-generic ("Registration guidance
+is unclear" / "The available case facts are missing or cannot be read…")
+for every unclear path above: they do not blame the date of birth
+specifically and do not instruct the family to register.
+
+| Follow-up | When | Evidence |
+|---|---|---|
+| `register` | Step 5: under 6 without a card; 6 or 7 without a card; or 6 or 7 with a card whose sixth birthday was before 1 July 2023 | The release: a child who turned 6 before 1 July 2023 "would need to be registered for an Under 8s GP visit card"; the HSE under-8s page for registration itself |
+| `extended` | Step 5: 6 or 7 with a card whose sixth birthday was on or after 1 July 2023 | The release: children who turned 6 after 1 July 2023 "will have their cards extended automatically by the HSE". The 1 July case itself is included on the strength of the release notes ("valid up to Saturday 1 July 2023, will be automatically extended"), which support but do not settle it — the same assumption as the answer key above |
+| `none` | Step 1: covered another way (`other_route` true, other facts not consulted); step 3: 8 or older, where this change does not apply (card flag not consulted; separate general routes exist for older ages); or step 5: under 6 with a current card | The HSE under-8s page: a child with a medical card does not need to register. The other-route generalisation is the assumption stated above |
+| `unclear` | Steps 1, 2 or 4: a consulted fact is missing or malformed — `other_route` missing/non-boolean; `date_of_birth` missing/malformed/after the evaluation date, or a malformed evaluation date, when `other_route` is false; or `under_six_card` missing/non-boolean when under 8 | No documented basis to advise either way |
+
+Extended guidance says plainly that the family does not need to register
+for this change. Register and extended guidance link to the
+[HSE under-8s page](https://www2.hse.ie/services/schemes-allowances/gp-visit-cards/under-8s/);
+`none` and `unclear` carry no link.
+
+The family-facing draft stays the one reviewed English template, which
+already hedges both outcomes ("check whether your child needs to be
+registered … or will have an existing card extended automatically"). Code
+never generates per-case family wording: the guidance tells the caseworker
+which branch the template's condition resolves to. Locales the template
+checker cannot verify are refused at load until checker support is
+added: the outreach scripts map only `en` and `ml`, so a `ga` bundle is
+refused at scheme load, and a `ga` draft is rejected by UI validation.
+No Irish-language template is added. The labelled manual-translation
+queue instead covers translation failures for supported languages —
+for example, a PM-JAY `ml` provider failure produces a manual-translation
+draft, which cannot be approved. A
+translator — reviewed template, replay or live provider — only ever
+receives the English template with `{{case_id}}` intact; the case
+identifier is filled locally afterwards, and tests pin that no case facts
+appear in provider requests.
+
+Evidence run offline on 13 December 2026: `TestIrelandGuidanceMatchesAnswers`
+reproduces all 200 hand-labelled follow-ups, the boundary table covers the
+sixth and eighth birthdays and the 1 July cut-over pair, and the HTTP
+tests exercise the detail panel data, MCP `explain_case`, holds, stale
+decisions and draft approval for both schemes.
 
 ## Personal data
 

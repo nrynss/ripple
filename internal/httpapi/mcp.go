@@ -126,7 +126,11 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			}
 			// Keep birth dates and the private clearance audit out of assistant context.
 			e := view.Explanation
-			return map[string]any{"run_id": view.RunID, "case": e.CaseRow, "old": e.Old, "new": e.New, "old_evidence": e.OldEvidence, "new_evidence": e.NewEvidence, "hold_reason": e.HoldReason}, nil
+			result := map[string]any{"run_id": view.RunID, "case": e.CaseRow, "old": e.Old, "new": e.New, "old_evidence": e.OldEvidence, "new_evidence": e.NewEvidence, "hold_reason": e.HoldReason}
+			if view.Guidance != nil {
+				result["guidance"] = view.Guidance
+			}
+			return result, nil
 		},
 		Draft: func(ctx context.Context, input mcp.Draft) (any, error) {
 			if !st.hasAmendment() {
