@@ -1,40 +1,56 @@
-# Live Ireland trace, 13 December 2026 — blocked at extraction
+# Live Ireland trace, 13 December 2026 — blocked at extraction review
 
 Recorded for [T9.9](https://github.com/nrynss/ripple/issues/71). The gated
 live trace in [`tests/e2e/live_ireland_test.go`](../tests/e2e/live_ireland_test.go)
 proves the Wellknown sponsor live, today, against two official Irish sources.
-It then stops: the live model did not produce a citable draft of the pinned
-Irish release, so the candidate was never committed, no sandbox was created,
-and the approval, sandbox, draft and in-product stages were not reached.
+It then stops at extraction: in the remediation run recorded below, both the
+pinned-text attempt (stage 3a) and the new live-HTML attempt (stage 3b)
+produced a draft that passed the local citation checks on its repair attempt,
+and both were then refused by the independent model review. No reviewed
+candidate was selected, so nothing was committed, no sandbox was created, and
+the approval, sandbox, impact, draft and in-product stages were not reached.
 [T9.9](https://github.com/nrynss/ripple/issues/71) therefore stays open on
-those bullets. Nothing below substitutes a fixture for a live call.
+those bullets. Nothing below substitutes a fixture for a live call, and no
+assert was weakened and no prompt was changed to get past the refusal.
 
 Provenance stays distinct throughout:
 
-- The amendment source for extraction is the **pinned historical release**
-  text, SHA-256
-  `5d87d184431599270711ef4805689ef1e76dfe9498fb096bf5e277e7505ac3b2`,
-  read through the historical replay monitor, exactly as in the offline
-  replay. It is labelled historical everywhere.
+- Stage 3a's amendment source is the **pinned historical release** text
+  (`pinned-txt`), SHA-256
+  `5d87d184431599270711ef4805689ef1e76dfe9498fb096bf5e277e7505ac3b2`, read
+  through the historical replay monitor, exactly as in the offline replay.
+  It is labelled historical everywhere.
+- Stage 3b's amendment source is the **live official HTML** (`live-official-html`):
+  the exact bytes from the stage 2 freshness fetch (SHA-256
+  `642fe4e6bed4145e7ae4d3c2509269f1ff04f54a877f90ed9439d7a46951c04d`),
+  served to a historical-replay monitor by a custom test transport that
+  answers only the Irish listing URL and the canonical release URL and
+  errors on anything else. The clock is fixed at
+  2026-12-13, after publication. The HTML body itself is not embedded in
+  the manifest or here; only digests are recorded.
 - The Wellknown discovery, the official-source freshness fetches and the
   FetchRouter tool calls are **live and current**.
 - The model calls are **live and current**, at zero cost. No sandbox was
   created by these runs, so there is no Sandcovery receipt to record.
 
-The [preflight](credentials.md#check-readiness) at 14:05 UTC, before the
-first attempt, found `subq-savant-1.4-free` listed, free and without
+The remediation [preflight](credentials.md#check-readiness) at 14:24 UTC,
+before the recorded run, found `subq-savant-1.4-free` listed, free and without
 training (paid allowance used: rolling 0%, weekly 0%, monthly 61%), the
 Sandcovery key accepted, and anonymous Wellknown search answering HTTP 200.
 Both owner confirmations in [confirmations.json](../deploy/confirmations.json)
 are dated 2026-12-12. Preflight exited 1 only because `RIPPLE_HOST` is not
 set, which this trace does not use.
 
-Two complete gated runs (manifests stamped 14:05:52 UTC and 14:11:03 UTC)
-failed at the same stage with the same message. The Wellknown digests below
-are identical in both runs, and are from the second run's manifest, which
-overwrote the first at the path in [Repeat it](#repeat-it). A third,
-diagnostic-only run inspected a single model reply locally; it is described
-under [Blockers](#blockers) and is not part of the recorded manifest.
+One complete gated remediation run (manifest stamped 14:24:13 UTC) recorded
+both extraction attempts and stopped at stage 3b, per the trace design: a
+stage 3b refusal is recorded and stops the trace without reaching downstream
+stages. The Wellknown digests below are identical to the two earlier runs
+recorded in the previous version of this document (manifests stamped
+14:05:52 UTC and 14:11:03 UTC), which failed at extraction with reason
+`invalid citation` on the pinned text alone. This remediation added stage 3b
+(test harness only; no production code changed) to test whether extraction
+from the live official HTML behaves differently. It does get further — see
+[Blockers](#blockers) — but the independent review still refuses.
 
 ## Sponsor receipt: Wellknown
 
@@ -92,49 +108,82 @@ near misses (plain http, another host, a missing trailing slash, an
 uppercase slug, a query string, the bare index path, another department,
 and an empty hyphen segment) before any transport call.
 
-## Sponsor receipt: SubQ Savant (extraction blocked)
+## Sponsor receipt: SubQ Savant (extraction blocked at review)
 
 | Item | Value |
 |---|---|
 | Approved model | `subq-savant-1.4-free` |
-| Preflight | listed, free and without training at 14:05 UTC (see above) |
-| Source | pinned historical release, SHA-256 `5d87d184…ac3b2`, via the historical replay monitor |
-| Result | `needs_review` at the extraction stage, reason `invalid citation` — in both complete runs |
+| Preflight | listed, free and without training at 14:24 UTC (see above) |
+| Stage 3a source | pinned historical release (`pinned-txt`), SHA-256 `5d87d184…ac3b2`, via the historical replay monitor; recorded, non-asserting |
+| Stage 3b source | live official HTML (`live-official-html`), SHA-256 `642fe4e6…c04d`, via a historical-replay monitor fed the stage 2 bytes by a custom transport; asserting |
+| Result | both attempts `needs_review` at the `review` stage, reason `independent review did not verify draft` |
 
-Live calls in the recorded (second) run, at zero cost. Response IDs are the
-first 12 characters of the SHA-256 of the provider's ID. No prompt or reply
-is recorded in the manifest or here.
+For stage 3b the monitor returned one pending document for the pinned slug
+whose archived digest is the HTML digest above, whose extracted-text digest
+is `2318a576…0de4` (identical to the stage 2 freshness extraction), and
+whose text contains the reviewed rule's expansion passage under
+normalisation. The extraction client was then required to reach `reviewed`
+together with the reviewed expression, effective date `2023-08-11` and the
+HTML digest as the expansion source. It did not reach `reviewed`, so those
+three asserts were not evaluated; the candidate policy digest and expansion
+passage (in the manifest stage detail) are recorded instead. A later
+successful run must still show them.
+
+Live calls in the remediation run, at zero cost. Response IDs are the first
+12 characters of the SHA-256 of the provider's ID. No prompt or reply is
+recorded in the manifest or here.
+
+Stage 3a (`pinned-txt`, historical):
 
 | Call | At (UTC) | Seconds | Tokens in / out | Response ID |
 |---|---|---|---|---|
-| Classification | 14:11:24 | 2.1 | 2209 / 78 | `2db15b9cc868` |
-| Extraction (attempt 1) | 14:11:26 | 69.3 | 2498 / 8013 | `f034593a7dca` |
-| Extraction (attempt 2, repair) | 14:12:35 | 142.9 | 2510 / 15540 | `0a14123056b8` |
+| Classification | 14:24:29 | 1.1 | 2209 / 73 | `64f2012f5c7f` |
+| Extraction (attempt 1) | 14:24:30 | 107.3 | 2498 / 12615 | `e3d3db4674ca` |
+| Extraction (attempt 2, repair) | 14:26:18 | 131.8 | 2510 / 14780 | `380ab1ffb88b` |
+| Review | 14:28:30 | 14.2 | 2608 / 1495 | `a2f6f3b732ee` |
 
-Classification judged the release relevant. Both drafting attempts were
-refused by the same local checks that the offline replay passes, principally
-the exact-citation check in
-[`internal/agent`](../internal/agent/extract.go): a draft is only
-`reviewed` when its expansion passage is a verbatim substring of the release
-text, its baseline evidence is copied unchanged, and its expansion citation
-names the exact source digest and location. The trace asserts the stronger
-end state as well — expression and effective date deep-equal to the reviewed
-[Irish rule](../schemes/ireland/new-policy.json), with expansion evidence
-citing the pinned digest — and does not weaken those asserts to pass.
+Candidate recorded for stage 3a: policy SHA-256
+`2092d68ef9f6b9d6074678dff80d8d6ec540740de314641952f115b446b67813`,
+expansion passage SHA-256
+`17b67fe3fb9a4ebfad43d80116f62f9ac20b8281c8ac9aa6c9c3ed1ccdde64a4`.
+Outcome recorded as not selected, so the trace proceeded to stage 3b.
+
+Stage 3b (`live-official-html`):
+
+| Call | At (UTC) | Seconds | Tokens in / out | Response ID |
+|---|---|---|---|---|
+| Classification | 14:28:44 | 1.2 | 467 / 65 | `bf5d1ae366be` |
+| Extraction (attempt 1) | 14:28:45 | 81.2 | 756 / 10926 | `da70f49ce29f` |
+| Extraction (attempt 2, repair) | 14:30:06 | 90.8 | 768 / 9662 | `e3805a92ca12` |
+| Review | 14:31:37 | 12.1 | 945 / 1022 | `9151629857a0` |
+
+Candidate recorded for stage 3b: policy SHA-256
+`b0f7d1a560fea2a019760876a6f8a89988ba0f26cde3a923bf7cb308223cf096`,
+expansion passage SHA-256
+`34ad3a9a188ee75b8dd8d66f11d0a68a2f0ad5e236f579342feed6ac6eb79d0b`.
+
+Classification judged both sources relevant. In each attempt the first
+draft did not pass the local checks in
+[`internal/agent`](../internal/agent/extract.go) (verbatim passage in the
+monitor text, baseline copied unchanged, expansion citation naming the
+exact source digest and location, cited predicates, effective date), the
+automatic repair attempt did pass them — a review call followed in both
+attempts — and the independent review then did not verify either draft.
 
 ## Sandcovery via Keel: not reached
 
-No sandbox receipt exists for this trace. The run stopped before candidate
-commit, before the sandbox preflight count, and before any provider call
-that allocates a sandbox. The evaluator binary was built in-test and hashes
-to
+No sandbox receipt exists for this trace. Both extraction attempts were
+refused before candidate commit, before the sandbox preflight count, and
+before any provider call that allocates a sandbox, so there is no sandbox
+lifecycle to record. The evaluator binary was built in-test and hashes to
 `8d52f6f2c40ecd5d589034a755d3b43c63193a25cbc43064f28692e778a88821`
-(the same digest as the [live workflow](live-workflow.md) build), but it was
-never staged into a sandbox. A future successful run must still show, in
-one trace: a fresh sandbox, results digests equal between sandbox and the
-offline evaluator on identical pinned inputs, per-case agreement with the
-Irish answer key (98 newly eligible, 100 unchanged, 2 unclear, 0 losses),
-and provider-confirmed destruction with none still running.
+(the same digest as the [live workflow](live-workflow.md) build and as the
+earlier runs of this trace), but it was never staged into a sandbox. A
+future successful run must still show, in one trace: a fresh sandbox,
+results digests equal between sandbox and the offline evaluator on identical
+pinned inputs, per-case agreement with the Irish answer key (98 newly
+eligible, 100 unchanged, 2 unclear, 0 losses), and provider-confirmed
+destruction with none still running.
 
 ## In-product provenance: not reached
 
@@ -142,37 +191,52 @@ The live-workspace stages (workspace view over HTTP, a manual gov.ie source
 check, approval freeze, impact apply, reviewed English draft) sit behind
 extraction in the trace and were not exercised live. They remain covered
 offline by the replay and httpapi test suites; no live claim is made here.
+In particular, approval's check that the expansion passage appears verbatim
+in the archived source bytes was not reached in either attempt, so this run
+says nothing about passage-in-raw-HTML for a live-HTML candidate.
 
 ## Blockers
 
-Exact failure, identical in both complete runs (scrubbed; no prompt, reply
-or credential material exists in the manifest):
+Exact failure of the remediation run (scrubbed; no prompt, reply or
+credential material exists in the manifest). Stage 3a's identical
+status/stage/reason are recorded in its manifest stage; the test stops on
+the stage 3b line:
 
 ```text
-live-ireland [extraction]: status "needs_review" stage "extraction" reason "invalid citation"
+live-ireland [extraction-live-html]: status "needs_review" stage "review" reason "independent review did not verify draft"
 ```
 
-A diagnostic run with the same gate and asserts, stopping after the first
-drafting reply, confirmed the harness inputs are correct: the exact pinned
-source digest, the recorded location (canonical release URL plus " — opening
-announcement, first body paragraph"), and the baseline evidence all reached
-the model unchanged, and the sanitising recorder found nothing private in
-any prompt. The model instead drafted an expansion citing the release's
-Notes paragraph on the GP Agreement, structured as an age-6-to-8 rule rather
-than the reviewed single under-8 rule; the local checks refused it, and the
-automatic repair attempt then failed the citation check outright. In other
-words, with the current prompt and this PDF-extracted historical text, the
-model does not reliably produce the verbatim, exactly-shaped draft that the
-offline replay fixture already satisfies. Fixing that is production
-extraction work beyond T9.9's scope (the only production change here is the
-gov.ie allowlist); it needs its own reviewed change, not a weaker assert.
+What this run establishes, and what it does not:
+
+- Stage 2 freshness and both Wellknown matches are unchanged and clean
+  (digests above, identical to the earlier runs).
+- The stage 3b monitor text is exactly the stage 2 extracted text
+  (identical extracted-text digest), so the live-HTML source reached the
+  model as intended, with the HTML digest as its source.
+- Neither attempt failed the local citation check on its repair draft:
+  both reached the independent review call. The pinned-txt line-break
+  defect therefore did not deterministically block stage 3a in this run
+  either — its repair draft cited a short passage and passed the local
+  checks, unlike the two earlier complete runs, which stopped at
+  `invalid citation`. Live-HTML extraction likewise passed the local
+  checks. The refusal in this run is the independent model review
+  (`VERIFIED` was not returned for either draft), in production code that
+  this remediation does not change.
+- The manifest deliberately holds no prompt, reply or draft expression, so
+  this run does not establish why the reviewer rejected either draft.
+  Diagnosing that — and any prompt or review change it might call for — is
+  production extraction work beyond T9.9's scope (the only production
+  change in this branch remains the gov.ie allowlist); it needs its own
+  reviewed change, not a weaker assert.
 
 What remains to close
 [T9.9](https://github.com/nrynss/ripple/issues/71): a live extraction that
-passes the existing checks and deep-equals the reviewed Irish rule, followed
-in the same trace by the Sandcovery run, approval, impact apply, reviewed
-draft and live workspace view described above. Until then this document is
-the blocker record and the Wellknown receipt; the issue stays open.
+passes the existing checks, is verified by the independent review, and
+matches the reviewed Irish expression and effective date, followed in the
+same trace by candidate commit from the extraction bytes, the Sandcovery
+run, approval, impact apply, reviewed draft and live workspace view
+described above. Until then this document is the blocker record and the
+Wellknown receipt; the issue stays open.
 
 ## Repeat it
 
@@ -193,7 +257,8 @@ RIPPLE_LIVE_IRELAND=1 RIPPLE_LIVE_IRELAND_OUT=/tmp/opencode/live-ireland-manifes
 ```
 
 `RIPPLE_LIVE_IRELAND_OUT` receives the scrubbed manifest (mode 0600) behind
-this record: per-stage digests, Wellknown attempts and digests, hashed model
-response IDs with token counts, and — on a successful run — the short
-sandbox ID, provider lifecycle fields and cleanup state. It holds no keys,
-prompts, replies, case dates of birth, or full sandbox IDs.
+this record: per-stage digests, both extraction attempts with their
+provenance labels, Wellknown attempts and digests, hashed model response
+IDs with token counts, and — on a successful run — the short sandbox ID,
+provider lifecycle fields and cleanup state. It holds no keys, prompts,
+replies, case dates of birth, or full sandbox IDs.

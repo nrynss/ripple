@@ -5,9 +5,11 @@ package e2e
 // text:
 //
 //	Wellknown discovery and a FetchRouter corroboration of SI 401/2023 ->
-//	a gov.ie freshness check and corroboration attempt -> live extraction
-//	from the pinned historical release through SubQ Savant -> candidate
-//	commit -> a fresh Sandcovery sandbox evaluated through Keel, compared
+//	a gov.ie freshness check and corroboration attempt -> a recorded
+//	extraction attempt from the pinned historical release (stage 3a), then
+//	live extraction from the fresh official HTML bytes through SubQ Savant
+//	(stage 3b) -> candidate commit -> a fresh Sandcovery sandbox evaluated
+//	through Keel, compared
 //	with the offline evaluator -> simulated reviewer approval -> impact
 //	apply and case review -> a reviewed English draft -> the live
 //	workspace's own provenance view and a manual source check.
@@ -196,6 +198,36 @@ func (c *liRecordingTransport) RoundTrip(req *http.Request) (*http.Response, err
 }
 
 func (c *liRecordingTransport) count() int { return len(c.calls) }
+
+// liLiveHTMLTransport is the custom test transport for stage 3b: it serves
+// only the Irish listing (a minimal page linking the pinned slug) and the
+// pinned release URL, with the exact HTML bytes retained from the stage 2
+// freshness fetch. Anything else is an error, so the monitor can never
+// reach the network through this transport.
+type liLiveHTMLTransport struct {
+	listing    string
+	releaseURL string
+	body       []byte
+}
+
+func (c liLiveHTMLTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	var data []byte
+	switch req.URL.String() {
+	case monitor.Irish.Listing():
+		data = []byte(c.listing)
+	case c.releaseURL:
+		data = c.body
+	default:
+		return nil, errors.New("live-html transport: unexpected destination")
+	}
+	return &http.Response{
+		StatusCode:    http.StatusOK,
+		Header:        make(http.Header),
+		Body:          io.NopCloser(bytes.NewReader(data)),
+		ContentLength: int64(len(data)),
+		Request:       req,
+	}, nil
+}
 
 type liStage struct {
 	Name       string            `json:"name"`
@@ -581,6 +613,7 @@ func TestLiveIreland(t *testing.T) {
 		t.Fatalf("live-ireland [doh-freshness]: pinned release URL is not canonical")
 	}
 	var extracted string
+	var dohBody []byte
 	func() {
 		dt, ok := http.DefaultTransport.(*http.Transport)
 		if !ok {
@@ -614,6 +647,7 @@ func TestLiveIreland(t *testing.T) {
 			return
 		}
 		doh.OfficialSHA256 = documents.Digest(body)
+		dohBody = bytes.Clone(body)
 		if resp.StatusCode != http.StatusOK {
 			doh.Reason = fmt.Sprintf("freshness fetch answered HTTP %d", resp.StatusCode)
 			return
@@ -684,7 +718,13 @@ func TestLiveIreland(t *testing.T) {
 		},
 	})
 
-	// Stage 3: live extraction from the pinned historical release.
+	// Stage 3a: extraction attempt from the pinned historical release,
+	// recorded without failing the trace. The pinned text is the
+	// pdftotext-layout plain text, whose internal line breaks make a
+	// verbatim model quotation spanning them impossible as a byte
+	// substring; the earlier runs were refused with "invalid citation".
+	// If this attempt unexpectedly yields a reviewed candidate matching
+	// the reviewed rule, it is selected downstream and stage 3b is not run.
 	histDir := t.TempDir()
 	histDB, err := store.Open(ctx, filepath.Join(histDir, "operations.sqlite"))
 	liCheck(t, "historical-source", err)
@@ -700,37 +740,178 @@ func TestLiveIreland(t *testing.T) {
 	excerptDigest := docs[0].SHA256
 	liAssert(t, "historical-source", excerptDigest == pinnedDigest, "unexpected excerpt digest")
 
-	modelTransport := &liModelTransport{t: t}
-	client := agent.Client{
+	modelTransport3a := &liModelTransport{t: t}
+	client3a := agent.Client{
 		Instructions: ieScheme.Instructions(), LiveUseVerified: true,
-		APIKey: os.Getenv("OPENCODE_API_KEY"), Transport: modelTransport,
+		APIKey: os.Getenv("OPENCODE_API_KEY"), Transport: modelTransport3a,
 		Archive: documents.Archive(histDir),
 	}
-	exCtx, cancelExtract := context.WithTimeout(ctx, 20*time.Minute)
-	res := client.Extract(exCtx, histMon, excerptDigest, "")
-	cancelExtract()
-	mft.Model = liModel{Name: agent.Model, Calls: modelTransport.calls}
-	if res.Status != agent.Reviewed || res.Candidate == nil {
-		t.Fatalf("live-ireland [extraction]: status %q stage %q reason %q", res.Status, res.Stage, res.Reason)
+	exCtx3a, cancelExtract3a := context.WithTimeout(ctx, 20*time.Minute)
+	res3a := client3a.Extract(exCtx3a, histMon, excerptDigest, "")
+	cancelExtract3a()
+	calls3a := append([]liCall(nil), modelTransport3a.calls...)
+	mft.Model = liModel{Name: agent.Model, Calls: append([]liCall(nil), calls3a...)}
+
+	var selected agent.Result
+	var selectedSourceDigest, selectedDir, selectedProvenance string
+	usable3a := res3a.Status == agent.Reviewed && res3a.Candidate != nil &&
+		reflect.DeepEqual(res3a.Candidate.Expression, rule.Expression) &&
+		res3a.Candidate.EffectiveFrom == rule.EffectiveFrom &&
+		res3a.Candidate.Evidence["expansion"].SourceSHA256 == pinnedDigest
+	detail3a := map[string]any{
+		"source":     "pinned-txt historical release",
+		"model_call": "live",
+		"status":     res3a.Status,
+		"stage":      res3a.Stage,
+		"reason":     res3a.Reason,
 	}
-	liAssert(t, "extraction", reflect.DeepEqual(res.Candidate.Expression, rule.Expression) &&
-		res.Candidate.EffectiveFrom == rule.EffectiveFrom,
-		"extracted rule differs from the reviewed fixture rule")
-	liAssert(t, "extraction", res.Candidate.Evidence["expansion"].SourceSHA256 == pinnedDigest,
-		"expansion evidence does not cite the pinned release digest")
-	candidateJSON, err := json.Marshal(res.Candidate)
-	liCheck(t, "extraction", err)
-	candidateDigest := documents.Digest(candidateJSON)
+	outputs3a := map[string]string{"excerpt_sha256": excerptDigest}
+	if res3a.Candidate != nil {
+		if raw3a, err := json.Marshal(res3a.Candidate); err == nil {
+			outputs3a["candidate_policy_sha256"] = documents.Digest(raw3a)
+		}
+		detail3a["expansion_passage"] = res3a.Candidate.Evidence["expansion"].Passage
+		outputs3a["expansion_passage_sha256"] = documents.Digest([]byte(res3a.Candidate.Evidence["expansion"].Passage))
+	}
+	if usable3a {
+		selected, selectedSourceDigest, selectedDir, selectedProvenance = res3a, pinnedDigest, histDir, "historical"
+		detail3a["outcome"] = "reviewed_usable_selected"
+	} else {
+		detail3a["outcome"] = "refused_not_selected"
+		if res3a.Status == agent.Reviewed {
+			detail3a["note"] = "reviewed candidate did not match the reviewed rule expression, effective date or pinned source; not selected"
+		}
+	}
 	addStage(liStage{
-		Name: "extraction", Provenance: "historical",
-		Inputs:  map[string]string{"excerpt_sha256": excerptDigest},
-		Outputs: map[string]string{"candidate_policy_sha256": candidateDigest},
+		Name: "extraction-3a-pinned-txt", Provenance: "historical",
+		Inputs:  map[string]string{"excerpt_sha256": excerptDigest, "source_kind": "pinned-txt"},
+		Outputs: outputs3a,
 		Provider: map[string]any{
 			"model": agent.Model,
-			"calls": modelTransport.calls,
+			"calls": calls3a,
 		},
-		Detail: map[string]any{"source": "pinned historical release", "model_call": "live"},
+		Detail: detail3a,
 	})
+
+	// Stage 3b: asserting extraction from the live official HTML bytes
+	// retained in stage 2. The monitor text for this source is the Irish
+	// Passage extraction (whitespace-normalised), which does not have the
+	// pinned-txt line-break defect. The passage may differ from the
+	// reviewed rule's passage, so only the expression, effective date and
+	// expansion source digest are asserted, never full-policy equality.
+	if !usable3a {
+		if len(dohBody) == 0 || doh.OfficialSHA256 == "" {
+			mft.Stages = append(mft.Stages, liStage{
+				Name: "extraction-3b-live-html", Provenance: "live-official-html",
+				Detail: map[string]any{
+					"source": "live official HTML", "model_call": "live",
+					"outcome": "blocked", "status": "", "stage": "",
+					"reason": "stage 2 freshness fetch did not retain HTML bytes",
+				},
+			})
+			t.Fatal("live-ireland [extraction-live-html]: no HTML bytes retained from the stage 2 freshness fetch")
+		}
+		htmlDigest := doh.OfficialSHA256
+		liAssert(t, "extraction-live-html-source", htmlDigest == documents.Digest(dohBody),
+			"retained HTML bytes digest differs from the stage 2 freshness digest")
+		liveDir := t.TempDir()
+		liveDB, err := store.Open(ctx, filepath.Join(liveDir, "operations.sqlite"))
+		liCheck(t, "extraction-live-html-source", err)
+		t.Cleanup(func() { liveDB.Close() })
+		liveClock := func() time.Time { return time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC) }
+		liveMon, err := monitor.New(ctx, monitor.Config{
+			DB: liveDB, Directory: liveDir, Replay: true,
+			Transport: liLiveHTMLTransport{
+				listing:    `<html><body><a href="/en/department-of-health/press-releases/` + dohSlug + `/">Press release</a></body></html>`,
+				releaseURL: dohURL,
+				body:       dohBody,
+			},
+			Clock: liveClock, Source: monitor.Irish,
+		})
+		liCheck(t, "extraction-live-html-source", err)
+		liveDocs, err := liveMon.Refresh(ctx)
+		liCheck(t, "extraction-live-html-source", err)
+		liAssert(t, "extraction-live-html-source", len(liveDocs) == 1 && liveDocs[0].Status == monitor.Pending &&
+			liveDocs[0].ID == dohSlug && liveDocs[0].URL == dohURL && liveDocs[0].SHA256 == htmlDigest,
+			"expected one pending live-HTML document for the pinned slug, got %+v", liveDocs)
+		liAssert(t, "extraction-live-html-source",
+			strings.Contains(liNormalize(liveDocs[0].Text), liNormalize(rule.Evidence["expansion"].Passage)),
+			"monitor text does not contain the reviewed expansion passage (normalised)")
+
+		modelTransport3b := &liModelTransport{t: t}
+		client3b := agent.Client{
+			Instructions: ieScheme.Instructions(), LiveUseVerified: true,
+			APIKey: os.Getenv("OPENCODE_API_KEY"), Transport: modelTransport3b,
+			Archive: documents.Archive(liveDir),
+		}
+		exCtx3b, cancelExtract3b := context.WithTimeout(ctx, 20*time.Minute)
+		res3b := client3b.Extract(exCtx3b, liveMon, htmlDigest, "")
+		cancelExtract3b()
+		calls3b := append([]liCall(nil), modelTransport3b.calls...)
+		mft.Model.Calls = append(mft.Model.Calls, calls3b...)
+
+		detail3b := map[string]any{
+			"source":     "live official HTML",
+			"model_call": "live",
+			"status":     res3b.Status,
+			"stage":      res3b.Stage,
+			"reason":     res3b.Reason,
+		}
+		outputs3b := map[string]string{
+			"html_sha256":             htmlDigest,
+			"extracted_text_sha256":   documents.Digest([]byte(liveDocs[0].Text)),
+			"official_url":            dohURL,
+			"stage2_official_sha256":  doh.OfficialSHA256,
+			"stage2_extracted_sha256": doh.ExtractedSHA256,
+		}
+		if res3b.Candidate != nil {
+			if raw3b, err := json.Marshal(res3b.Candidate); err == nil {
+				outputs3b["candidate_policy_sha256"] = documents.Digest(raw3b)
+			}
+			detail3b["expansion_passage"] = res3b.Candidate.Evidence["expansion"].Passage
+			outputs3b["expansion_passage_sha256"] = documents.Digest([]byte(res3b.Candidate.Evidence["expansion"].Passage))
+		}
+		if res3b.Status == agent.Reviewed && res3b.Candidate != nil {
+			detail3b["outcome"] = "reviewed"
+		} else {
+			detail3b["outcome"] = "refused"
+		}
+		// Record the attempt before any assert below, so a refusal or a
+		// mismatch is preserved in the manifest written by the deferred
+		// flush even though the test then stops here.
+		mft.Stages = append(mft.Stages, liStage{
+			Name: "extraction-3b-live-html", Provenance: "live-official-html",
+			Inputs:  map[string]string{"source_sha256": htmlDigest, "source_kind": "live-official-html", "official_url": dohURL},
+			Outputs: outputs3b,
+			Provider: map[string]any{
+				"model": agent.Model,
+				"calls": calls3b,
+			},
+			Detail: detail3b,
+		})
+		if res3b.Status != agent.Reviewed || res3b.Candidate == nil {
+			t.Fatalf("live-ireland [extraction-live-html]: status %q stage %q reason %q", res3b.Status, res3b.Stage, res3b.Reason)
+		}
+		liAssert(t, "extraction-live-html", reflect.DeepEqual(res3b.Candidate.Expression, rule.Expression),
+			"extracted expression differs from the reviewed IE rule expression")
+		liAssert(t, "extraction-live-html", res3b.Candidate.EffectiveFrom == "2023-08-11",
+			"extracted effective_from %q, want 2023-08-11", res3b.Candidate.EffectiveFrom)
+		liAssert(t, "extraction-live-html", res3b.Candidate.Evidence["expansion"].SourceSHA256 == htmlDigest,
+			"expansion evidence does not cite the live HTML digest")
+		selected, selectedSourceDigest, selectedDir, selectedProvenance = res3b, htmlDigest, liveDir, "live-official-html"
+		t.Logf("live-ireland stage extraction-3b-live-html (live-official-html) ok")
+	} else {
+		mft.Stages = append(mft.Stages, liStage{
+			Name: "extraction-3b-live-html", Provenance: "live-official-html",
+			Detail: map[string]any{
+				"source": "live official HTML", "model_call": "not_run",
+				"outcome": "not_run_pinned_txt_selected",
+			},
+		})
+	}
+	candidateJSON, err := json.Marshal(selected.Candidate)
+	liCheck(t, "extraction", err)
+	candidateDigest := documents.Digest(candidateJSON)
 
 	// Stage 4: commit the candidate beside the baseline.
 	hist, err := history.Open(ctx, filepath.Join(t.TempDir(), "policy.doltlite"))
@@ -739,14 +920,14 @@ func TestLiveIreland(t *testing.T) {
 	hist.Trust(ieScheme.ID, ieScheme.SuiteSHA256)
 	base, err := hist.Seed(ctx, ieScheme.ID, ieScheme.Baseline)
 	liCheck(t, "candidate-commit", err)
-	cand, err := hist.Propose(ctx, ieScheme.ID, base, excerptDigest, *res.Candidate, ieScheme.Tests)
+	cand, err := hist.Propose(ctx, ieScheme.ID, base, selectedSourceDigest, *selected.Candidate, ieScheme.Tests)
 	liCheck(t, "candidate-commit", err)
 	committedDigest := digest(cand.NewPolicy)
 	liAssert(t, "candidate-commit", committedDigest == candidateDigest,
 		"committed policy digest differs from extraction (%s vs %s)", committedDigest, candidateDigest)
 	addStage(liStage{
-		Name: "candidate-commit", Provenance: "historical",
-		Inputs:  map[string]string{"excerpt_sha256": excerptDigest, "candidate_policy_sha256": candidateDigest},
+		Name: "candidate-commit", Provenance: selectedProvenance,
+		Inputs:  map[string]string{"source_sha256": selectedSourceDigest, "candidate_policy_sha256": candidateDigest},
 		Outputs: map[string]string{"base_commit": cand.BaseCommit, "candidate_commit": cand.CandidateCommit},
 	})
 
@@ -839,8 +1020,11 @@ func TestLiveIreland(t *testing.T) {
 		Detail: map[string]any{"run_id": runID},
 	})
 
-	// Stage 6: stale approval refused, then approval and activation.
-	archive := documents.Archive(histDir)
+	// Stage 6: stale approval refused, then approval and activation. The
+	// archive is the selected candidate's monitor directory, so a live-HTML
+	// candidate's expansion passage is checked verbatim against the raw
+	// archived HTML bytes.
+	archive := documents.Archive(selectedDir)
 	for _, source := range ieScheme.Evidence {
 		if _, err := archive.Put(source); err != nil {
 			liCheck(t, "approval", err)
@@ -859,7 +1043,7 @@ func TestLiveIreland(t *testing.T) {
 			if ieScheme.Established(e) {
 				return liQuoted(archive, e)
 			}
-			if e != res.Candidate.Evidence["expansion"] {
+			if e != selected.Candidate.Evidence["expansion"] {
 				return history.ErrPreview
 			}
 			return liQuoted(archive, e)
@@ -886,7 +1070,30 @@ func TestLiveIreland(t *testing.T) {
 		BaseCommit: cand.BaseCommit, CandidateCommit: cand.CandidateCommit,
 	}
 	approval, err := activator.Approve(ctx, reviewer, req)
-	liCheck(t, "approval", err)
+	if err != nil {
+		// Record the failure honestly before stopping: for a live-HTML
+		// candidate this is where a passage that is not a verbatim
+		// substring of the raw archived HTML is refused.
+		mft.Stages = append(mft.Stages, liStage{
+			Name: "approval", Provenance: "live-sandbox",
+			Inputs: map[string]string{
+				"evaluator_sha256": evaluatorDigest, "dataset_sha256": digest(ieScheme.Cases),
+				"scheme_sha256": digest(ieScheme.Manifest), "results_sha256": m.OutputSHA256,
+				"source_sha256": selectedSourceDigest,
+			},
+			Outputs: map[string]string{
+				"base_commit": cand.BaseCommit, "candidate_commit": cand.CandidateCommit,
+			},
+			Detail: map[string]any{
+				"run_id": runID, "outcome": "failed", "error": err.Error(), "mode": "live",
+				"evaluation_date":              ieScheme.EvaluationDate,
+				"stale_approval_refused":       true,
+				"active_after_stale_unchanged": true,
+				"expansion_passage":            selected.Candidate.Evidence["expansion"].Passage,
+			},
+		})
+		t.Fatalf("live-ireland [approval]: %v", err)
+	}
 	liAssert(t, "approval", approval.Status == "active", "approval status %q, want active", approval.Status)
 	activeAfter, err := activator.Active(ctx, ieScheme.ID)
 	liCheck(t, "approval", err)
