@@ -1,9 +1,11 @@
-// Package monitor polls the Press Information Bureau and records evidence for
-// classification. Live and historical validators and inboxes stay separate.
+// Package monitor polls one scheme's official source (see Source) and
+// records evidence for classification. Live and historical validators and
+// inboxes stay separate.
 package monitor
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"embed"
 	"errors"
@@ -11,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/nrynss/keel/sqlite"
@@ -41,6 +42,9 @@ type Config struct {
 	Clock     func() time.Time
 	Replay    bool
 	Limits    Limits
+	// Source is the official publisher to poll. Nil defaults to PIB, for
+	// callers that only ever read PIB releases.
+	Source Source
 }
 
 type Monitor struct {
@@ -51,6 +55,7 @@ type Monitor struct {
 	mode    string
 	busy    chan struct{}
 	limits  Limits
+	source  Source
 	// The holder of busy owns these.
 	next       time.Time // earliest next check
 	nextSingle time.Time // earliest next release read on request
@@ -62,9 +67,18 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 	if c.DB == nil || c.Directory == "" {
 		return nil, errors.New("monitor needs operations DB and document directory")
 	}
+	source := c.Source
+	if source == nil {
+		source = PIB
+	}
 	mode := Live
-	if _, fixture := c.Transport.(replay); fixture && !c.Replay {
-		return nil, errors.New("historical transport requires replay mode")
+	if fixture, ok := c.Transport.(replayTransport); ok {
+		if !c.Replay {
+			return nil, errors.New("historical transport requires replay mode")
+		}
+		if replayed := fixture.replaySource(); replayed == nil || replayed.Name() != source.Name() {
+			return nil, errors.New("replay transport does not match the configured source")
+		}
 	}
 	if c.Replay {
 		if c.Transport == nil || c.Clock == nil {
@@ -78,8 +92,18 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 	if err := sqlite.Migrate(ctx, c.DB, "monitor", migrations); err != nil {
 		return nil, err
 	}
-	client := &http.Client{Transport: c.Transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	m := &Monitor{db: c.DB, archive: documents.Archive(c.Directory), client: client, clock: c.Clock, mode: mode, busy: make(chan struct{}, 1), limits: c.Limits}
+	transport := c.Transport
+	if transport == nil && source.HTTP1Only() {
+		// The gov.ie WAF challenges Go HTTP/2 clients, so speak HTTP/1.1.
+		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+			clone := dt.Clone()
+			clone.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
+			clone.ForceAttemptHTTP2 = false
+			transport = clone
+		}
+	}
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	m := &Monitor{db: c.DB, archive: documents.Archive(c.Directory), client: client, clock: c.Clock, mode: mode, busy: make(chan struct{}, 1), limits: c.Limits, source: source}
 	return m, m.resume(ctx)
 }
 
@@ -117,6 +141,9 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	if modified != "" {
 		req.Header.Set("If-Modified-Since", modified)
 	}
+	if ua := m.source.UserAgent(); ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
 	res, err := m.client.Do(req)
 	if err != nil {
 		return nil, "", err
@@ -126,10 +153,10 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	var digest string
 	switch res.StatusCode {
 	case http.StatusNoContent:
-		if target == listing && m.mode == Historical {
+		if target == m.source.Listing() && m.mode == Historical {
 			return nil, "", nil
 		}
-		return nil, "", errors.New("unexpected empty PIB response")
+		return nil, "", fmt.Errorf("unexpected empty %s response", m.source.Name())
 	case http.StatusNotModified:
 		if etag == "" && modified == "" {
 			return nil, "", errors.New("unexpected unconditional 304")
@@ -142,7 +169,7 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 		const limit = 4 << 20
 		body, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
 		if len(body) > limit {
-			return nil, "", errors.New("PIB response too large")
+			return nil, "", fmt.Errorf("%s response too large", m.source.Name())
 		}
 		if err == nil {
 			if digest, err = m.archive.Put(body); err != nil {
@@ -154,7 +181,7 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	case http.StatusTooManyRequests:
 		return nil, "", errBackOff
 	default:
-		return nil, "", fmt.Errorf("PIB returned %d", res.StatusCode)
+		return nil, "", fmt.Errorf("%s returned %d", m.source.Name(), res.StatusCode)
 	}
 	if err != nil {
 		return nil, "", err
@@ -168,7 +195,7 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 }
 
 func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
-	body, digest, err := m.fetch(ctx, listing)
+	body, digest, err := m.fetch(ctx, m.source.Listing())
 	if err != nil {
 		return nil, err
 	}
@@ -176,11 +203,11 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 	if digest == "" {
 		return nil, nil
 	}
-	ids, err := releases(body)
+	ids, err := m.source.IDs(body)
 	var changes []Document
 	if err != nil {
 		c.Outcome = Review
-		return m.record(ctx, changes, Document{ID: "listing", URL: listing, SHA256: digest, Status: Review})
+		return m.record(ctx, changes, Document{ID: "listing", URL: m.source.Listing(), SHA256: digest, Status: Review})
 	}
 	c.Listed = len(ids)
 	if _, err := m.db.Writer().ExecContext(ctx, resolve, m.mode, "listing"); err != nil {
@@ -202,7 +229,14 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 			return changes, Incomplete{errors.Join(append(failures, err)...)}
 		}
 		m.tried[id] = m.clock()
-		d := Document{Mode: m.mode, ID: id, URL: release(id), Status: Pending}
+		url, urlErr := m.source.DocumentURL(id)
+		if urlErr != nil {
+			c.Failed++
+			c.Remaining--
+			failures = append(failures, fmt.Errorf("release %s: %w", id, urlErr))
+			continue
+		}
+		d := Document{Mode: m.mode, ID: id, URL: url, Status: Pending}
 		body, d.SHA256, err = m.fetch(ctx, d.URL)
 		if errors.As(err, new(storageError)) {
 			return changes, errors.Join(append(failures, err)...) // the rest would fail too
@@ -216,7 +250,7 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 			}
 			continue
 		}
-		d.Text, d.PublishedAt, err = d.passage(body)
+		d.Text, d.PublishedAt, err = m.source.Passage(id, body, m.mode == Historical)
 		if err != nil {
 			d.Status = Review
 		}
@@ -232,24 +266,18 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 	return changes, nil
 }
 
-func (d Document) passage(body []byte) (string, time.Time, error) {
-	if d.Mode == Historical && d.ID == launchID && d.SHA256 == excerptSHA256 {
-		return strings.TrimSpace(string(body)), launch, nil
-	}
-	return extract(body)
-}
-
-// VerifiedPassage re-extracts the public text from digest-checked archive bytes.
-// A matching text digest alone cannot bind a database row to its source.
-func (d Document) VerifiedPassage(archive documents.Archive) (string, error) {
-	if !prid.MatchString(d.ID) || d.URL != release(d.ID) {
+// VerifiedPassage re-extracts the public text from digest-checked archive
+// bytes using this monitor's source. A matching text digest alone cannot
+// bind a database row to its source.
+func (m *Monitor) VerifiedPassage(d Document, archive documents.Archive) (string, error) {
+	if !m.source.Canonical(d.ID, d.URL) {
 		return "", errExtract
 	}
 	body, err := archive.Read(d.SHA256)
 	if err != nil {
 		return "", err
 	}
-	text, published, err := d.passage(body)
+	text, published, err := m.source.Passage(d.ID, body, d.Mode == Historical)
 	if err != nil || text != d.Text || documents.Digest([]byte(text)) != d.TextSHA256 || !published.Equal(d.PublishedAt) {
 		return "", errExtract
 	}

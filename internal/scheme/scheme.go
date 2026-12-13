@@ -14,6 +14,7 @@ import (
 	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/evalrun"
+	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/internal/policy"
 )
@@ -24,6 +25,8 @@ type Adapter interface {
 	Instructions(baseline policy.Policy, fields map[string]string) agent.Instructions
 	// Recording is the archived release that an offline replay reads.
 	Recording(files fs.FS) (Recording, error)
+	// Source is the official publisher the monitor polls for this scheme.
+	Source() monitor.Source
 }
 
 type Recording struct {
@@ -131,6 +134,15 @@ func (s Scheme) Instructions() agent.Instructions {
 }
 
 func (s Scheme) Recording() (Recording, error) { return s.Adapter.Recording(s.files) }
+
+// Source routes monitoring to this scheme's official source. A scheme
+// loaded only for offline evaluation has no adapter and no source to poll.
+func (s Scheme) Source() monitor.Source {
+	if s.Adapter == nil {
+		return monitor.PIB
+	}
+	return s.Adapter.Source()
+}
 
 // Registry finds a scheme by its stable ID.
 type Registry struct{ schemes map[string]Scheme }

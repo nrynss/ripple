@@ -42,7 +42,8 @@ and layout versions are refused, so it cannot carry code or expressions. A
 1. Write the files above. Get the test suite reviewed by someone who did not write
    the rule, then record its digest with `sha256sum`.
 2. Write an `Adapter`, as in [pmjay.go](../internal/scheme/pmjay.go). It supplies
-   the drafting instructions and the recorded release for replay.
+   the drafting instructions, the recorded release for replay, and the
+   official `Source` the monitor polls.
 3. Add the scheme to `Builtin` in the same file, and its files to
    [fixtures.go](../fixtures.go).
 4. Run `go test ./internal/scheme ./internal/evalrun`.
@@ -54,8 +55,11 @@ The registry refuses a missing or duplicate ID.
 Live drafting supports one kind of amendment: it keeps an earlier rule of a single
 condition and adds age limits. Clause `baseline` cites the earlier rule and
 clause `expansion` cites the amendment. Other shapes need changes to
-[the drafting checks](../internal/agent/extract.go). The official source reader
-handles Press Information Bureau releases only.
+[the drafting checks](../internal/agent/extract.go). The official source
+reader handles Press Information Bureau releases and Irish Department of
+Health releases on gov.ie; the Irish scheme itself registers only once its
+manifest and reviewed rule bundle land (see
+[monitoring-ireland](monitoring-ireland.md)).
 
 ## What a run proves
 

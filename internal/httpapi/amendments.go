@@ -145,7 +145,7 @@ func (a *API) adopt(ctx context.Context, id string) error {
 		if err != nil || d.URL != e.Location {
 			return history.ErrPreview
 		}
-		text, err := d.VerifiedPassage(a.archive)
+		text, err := a.monitor.VerifiedPassage(d, a.archive)
 		if err != nil || !strings.Contains(text, e.Passage) {
 			return history.ErrPreview
 		}

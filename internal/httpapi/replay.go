@@ -26,7 +26,7 @@ func (a *API) prepareReplay(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Clock: recorded.Clock, Replay: true, Transport: recorded.Transport})
+	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Clock: recorded.Clock, Replay: true, Transport: recorded.Transport, Source: a.scheme.Source()})
 	if err != nil {
 		return err
 	}

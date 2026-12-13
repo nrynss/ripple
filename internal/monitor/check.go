@@ -265,9 +265,15 @@ func (m *Monitor) due(ctx context.Context, ids []string) ([]string, error) {
 	var due []string
 	for _, id := range ids {
 		tried[id] = m.tried[id]
+		url, urlErr := m.source.DocumentURL(id)
+		if urlErr != nil {
+			// refresh records it as a failed release; the rest can still go.
+			due = append(due, id)
+			continue
+		}
 		var checked string
 		err := m.db.Reader().QueryRowContext(ctx, `SELECT s.checked_at FROM monitor_state s JOIN monitored_documents d
- ON d.mode=? AND d.document_id=? AND d.sha256=s.document_sha256 AND d.passage<>'' WHERE s.source_url=?`, m.mode, id, m.key(release(id))).Scan(&checked)
+ ON d.mode=? AND d.document_id=? AND d.sha256=s.document_sha256 AND d.passage<>'' WHERE s.source_url=?`, m.mode, id, m.key(url)).Scan(&checked)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}

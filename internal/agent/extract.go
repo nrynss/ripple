@@ -78,7 +78,7 @@ type Result struct {
 	Candidate *policy.Policy `json:"candidate,omitempty"`
 }
 
-// Only send public text reproduced from the monitor's archived PIB source.
+// Only send public text reproduced from the monitor's archived source.
 func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (publicInput, bool) {
 	if m == nil || c.Archive == "" || !c.Instructions.usable() {
 		return publicInput{}, false
@@ -91,7 +91,7 @@ func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (
 		if d.SHA256 != digest || d.Status != monitor.Pending {
 			continue
 		}
-		text, err := d.VerifiedPassage(c.Archive)
+		text, err := m.VerifiedPassage(d, c.Archive)
 		if err != nil || len(text) > 128<<10 || strings.TrimSpace(text) == "" {
 			return publicInput{}, false
 		}

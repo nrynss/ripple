@@ -439,7 +439,7 @@ func TestCitedReleaseStaysPending(t *testing.T) {
 		if err != nil || d.Status != Pending || d.URL != cited.URL {
 			t.Fatal(when, d, err)
 		}
-		if text, err := d.VerifiedPassage(m.archive); err != nil || text != cited.Text {
+		if text, err := m.VerifiedPassage(d, m.archive); err != nil || text != cited.Text {
 			t.Fatal(when, text, err)
 		}
 	}

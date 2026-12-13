@@ -61,7 +61,7 @@ func (a *API) verifyRelease(w http.ResponseWriter, r *http.Request, _ Reviewer) 
 		http.Error(w, "pending release not found", 404)
 		return
 	}
-	text, err := d.VerifiedPassage(a.archive)
+	text, err := a.monitor.VerifiedPassage(d, a.archive)
 	if err != nil {
 		http.Error(w, "official archive could not be verified", 409)
 		return
