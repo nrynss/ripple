@@ -146,10 +146,28 @@ func (a *Activator) resume(ctx context.Context, id string) (Approval, error) {
 // Reconcile resumes unfinished approvals at startup and on date changes.
 // No human action is inferred from a branch or a run alone.
 func (a *Activator) Reconcile(ctx context.Context) error {
+	return a.reconcile(ctx, "")
+}
+
+// ReconcileScheme resumes only approvals whose pins and evidence belong
+// to the scheme served by this activator.
+func (a *Activator) ReconcileScheme(ctx context.Context, scheme string) error {
+	if scheme == "" {
+		return ErrPreview
+	}
+	return a.reconcile(ctx, scheme)
+}
+
+func (a *Activator) reconcile(ctx context.Context, scheme string) error {
 	if err := a.init(ctx); err != nil {
 		return err
 	}
-	rows, err := a.DB.Reader().QueryContext(ctx, `SELECT id FROM approvals WHERE status IN ('intent','scheduled') ORDER BY approved_at,id`)
+	// A missing intent is an integrity failure. Let resume report it even
+	// when no scheme can be inferred from the record.
+	rows, err := a.DB.Reader().QueryContext(ctx, `SELECT a.id FROM approvals a
+ LEFT JOIN activation_intents i ON i.approval_id=a.id
+ WHERE a.status IN ('intent','scheduled') AND (?='' OR i.scheme=? OR i.approval_id IS NULL)
+ ORDER BY a.approved_at,a.id`, scheme, scheme)
 	if err != nil {
 		return err
 	}

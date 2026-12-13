@@ -46,7 +46,7 @@ func (a *API) openApproval(ctx context.Context, st *schemeState, c history.Candi
 			return verify(ctx, e)
 		},
 	}
-	if err := activator.Reconcile(ctx); err != nil {
+	if err := activator.ReconcileScheme(ctx, st.scheme.ID); err != nil {
 		return err
 	}
 	id, err := a.activeRunOf(ctx, c)

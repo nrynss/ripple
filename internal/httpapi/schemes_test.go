@@ -336,6 +336,69 @@ func TestSwitchDuringPendingRun(t *testing.T) {
 	}
 }
 
+func TestSchemeApprovalRecovery(t *testing.T) {
+	for _, pending := range []string{"intent", "scheduled"} {
+		t.Run(pending, func(t *testing.T) {
+			dir := t.TempDir()
+			a, s, stop := multiWorkspace(t, dir)
+			stop = sync.OnceFunc(stop)
+			defer stop()
+			approve := func(want int) string {
+				t.Helper()
+				run := startRun(t, s, "recover")
+				awaitRun(t, s, run.RunID)
+				c := reviewOf(t, s, "/api/review").Candidate
+				body, err := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
+				if err != nil {
+					t.Fatal(err)
+				}
+				request(t, s, "alice", "POST", "/api/approve", "accept", string(body), want)
+				return c.CandidateCommit
+			}
+			var id string
+			if pending == "intent" {
+				// Interrupt publication after the history merge commits.
+				if _, err := a.db.Writer().Exec(`CREATE TRIGGER pause_activation BEFORE UPDATE OF status ON approvals
+                    WHEN NEW.status='active' BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+					t.Fatal(err)
+				}
+				id = approve(409)
+				if _, err := a.db.Writer().Exec("DROP TRIGGER pause_activation"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// Schedule before the expansion date. A fresh activator will
+				// observe that it has since become effective.
+				a.active().amendment.Load().activator.Now = func() time.Time { return time.Date(2024, 10, 28, 0, 0, 0, 0, time.UTC) }
+				id = approve(200)
+			}
+			if state := reviewOf(t, s, "/api/review"); state.Status != pending {
+				t.Fatalf("wanted %s, got %s", pending, state.Status)
+			}
+			switchTo(t, s, scheme.Ireland, 200)
+			stop()
+			a, s, stop = multiWorkspace(t, dir)
+			defer stop()
+			if state := reviewOf(t, s, "/api/review"); state.Candidate.Scheme != scheme.Ireland || state.Status != "pending" {
+				t.Fatalf("Irish restart: %s %s", state.Candidate.Scheme, state.Status)
+			}
+			approve(200)
+			var status string
+			if err := a.db.Reader().QueryRow("SELECT status FROM approvals WHERE id=?", id).Scan(&status); err != nil || status != pending {
+				t.Fatalf("PM-JAY changed during Irish approval: %q %v", status, err)
+			}
+			switchTo(t, s, scheme.PMJAY, 200)
+			if state := reviewOf(t, s, "/api/review"); state.Candidate.CandidateCommit != id || state.Status != "active" {
+				t.Fatalf("PM-JAY recovery: %s %s", state.Candidate.CandidateCommit, state.Status)
+			}
+			switchTo(t, s, scheme.Ireland, 200)
+			if state := reviewOf(t, s, "/api/review"); state.Status != "active" {
+				t.Fatalf("Irish approval lost: %s", state.Status)
+			}
+		})
+	}
+}
+
 func TestCrossSchemeApprovalRefused(t *testing.T) {
 	_, s, stop := multiWorkspace(t, t.TempDir())
 	defer stop()
