@@ -1,5 +1,5 @@
 import { createEventStream } from '@nrynss/chaaya/core'
-import { currentScheme, withScheme } from '../workspace'
+import { currentScheme, formatDate, withScheme } from '../workspace'
 import oldPolicy from '../../../../testdata/rules/old-policy.json'
 import newPolicy from '../../../../testdata/rules/new-policy.json'
 
@@ -15,8 +15,28 @@ type Candidate = {
   old_policy: Policy, new_policy: Policy, branch: string, base_commit: string, candidate_commit: string
   changes: { clause_id: string, kind: string }[]
 }
+export type Revision = {
+  revised: boolean, release_id: string, url: string
+  cited_sha256: string, cited_text_sha256: string
+  cited_published_at: string, cited_discovered_at: string
+  latest_sha256: string, latest_text_sha256: string
+  latest_published_at: string, latest_discovered_at: string
+}
 export type Review = {
   candidate: Candidate, reviewer: string, latest: string, status: string, dated_by?: string
+  revision?: Revision
+}
+
+// Monitor timestamps are instants (the source's stated publication time and
+// this service's discovery times, in differing zones). Render them in UTC so
+// the cited and latest times stay comparable in any browser timezone.
+export function formatTimestamp(iso?: string) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const civil = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
+  return `${formatDate(civil)}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`
 }
 export type Snapshot = {
   run_id: string, scheme?: string, revision: number, stage: string, mode: string
