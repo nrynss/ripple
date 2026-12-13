@@ -7,11 +7,20 @@ The digests identify the reads below; gov.ie pages can vary between reads,
 so a different digest later is expected and is not by itself a change Ripple
 acts on — the monitor compares extracted text, as it does for PIB.
 
+**Addendum (#67, 13 December 2026):** Ireland is now registered in
+`Builtin`, with its manifest, reviewed rule and `IrishReplay` recording.
+The probe record below remains the #66 history of the same day. App
+workspace selection still chooses PM-JAY only (`Get(PMJAY)` in
+`internal/app/routes.go`; selection between schemes is
+[#68](https://github.com/nrynss/ripple/issues/68)), and the web live form
+and discovery `VerifyRelease` remain PIB-shaped; those are prerequisites
+for a live Irish workspace, not for registration.
+
 ## Real source reads
 
 All three reads were `200` on 13 December 2026, with a browser user agent
 over Go HTTP/1.1 (see the WAF note below). They were probes of the public
-site, not a live Ripple workspace: no Irish scheme is registered yet. The
+site, not a live Ripple workspace: no Irish scheme was registered yet. The
 adapter was also run end to end through the monitor against the live site
 on 13 December 2026 (throwaway store, no workspace): the check recorded
 `ok`, listed the same three releases and found all three pending, and the
@@ -93,7 +102,7 @@ the 300 KB live pages. Run them with
 | Cancellation during a check leaves it `interrupted` | `TestIrishCancellation` |
 | Extraction failure / evidence reuse: an Irish document is refused by the PIB monitor, a PIB document by the Irish monitor, and a forged canonical URL by its own monitor | `TestCrossSchemeVerificationRefused` |
 | Slug and origin strictness (invalid slugs rejected as extraction failures; non-canonical and off-origin URLs are not canonical) | `TestIrishSlugAndOrigin` |
-| Evidence and instructions route by scheme, with no PIB change: the Irish adapter supplies its programme, topic and recorded date and the gov.ie source; PIB still routes to `monitor.PIB`; Ireland is not yet registered | `TestIrishAdapterPendingRegistration`, `TestBuiltin` in `internal/scheme` |
+| Evidence and instructions route by scheme, with no PIB change: the Irish adapter supplies its programme, topic and recorded date and the gov.ie source; PIB still routes to `monitor.PIB`; Ireland is registered (#67) | `TestIrishAdapterRegistered`, `TestBuiltin` in `internal/scheme` |
 | Instructions are bound to their monitor source: PM-JAY instructions refuse an Irish monitor's pending release at the source stage without drafting | `TestCrossSchemeInstructionsRefused` in `internal/agent` |
 | Independent cursors: PIB and Irish monitors sharing one store keep separate `monitor_state` rows for their listing URLs, and both find nothing new after restart | `TestSourceIndependentCursors` |
 
@@ -121,11 +130,13 @@ to name no publisher; no consumer asserted the old PIB text.
   `div.rich-text`. A layout change yields review items, not silent text,
   but if gov.ie ever places another rich-text block first, the body would
   be that block until the adapter changes.
-- **No Irish workspace yet.** Scheme registration, its manifest and its
-  reviewed rule arrive in [T9.4](https://github.com/nrynss/ripple/issues/67);
-  the Irish adapter's `Recording` therefore returns a pending-rule error
-  and this issue demonstrates replay only at monitor level. Choosing a
-  scheme per workspace is [#68](https://github.com/nrynss/ripple/issues/68).
+- **No live Irish workspace yet.** Ireland is registered in
+  [T9.4](https://github.com/nrynss/ripple/issues/67): its manifest and
+  reviewed rule are in `Builtin`, and the adapter's `Recording` returns
+  that reviewed rule with `IrishReplay`. Choosing a scheme per workspace
+  is [#68](https://github.com/nrynss/ripple/issues/68): the app still
+  selects PM-JAY only (`Get(PMJAY)` in `internal/app/routes.go`), so a
+  live Irish workspace cannot yet be selected in the app.
 - **One scheme per workspace.** `monitor_checks`, `monitor_pending`,
   `monitored_documents` and `History`/`Recent` are keyed by mode only, so
   the cursor test proves independence at the `monitor_state` level in a
@@ -144,5 +155,5 @@ to name no publisher; no consumer asserted the old PIB text.
   (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
   only PIB release URLs (plus the one pinned Irish statute-book URL).
   Generalising those — or routing them by scheme — is a prerequisite
-  before registering Ireland in
+  for a live Irish workspace, not for registration, which landed in
   [T9.4](https://github.com/nrynss/ripple/issues/67).

@@ -24,8 +24,9 @@ const (
 )
 
 // Instructions are the parts of the prompts and local checks that one scheme
-// supplies. The earlier rule must be a single predicate citing clause
-// "baseline". An amendment adds age limits citing clause "expansion".
+// supplies. Every predicate in the earlier rule must cite clause "baseline";
+// it may be a single predicate or a composite logical tree that an amendment
+// copies verbatim. An amendment adds age limits citing clause "expansion".
 type Instructions struct {
 	Programme string // the name used in the drafting prompt
 	Topic     string // completes "Is this about ...?"
@@ -39,12 +40,19 @@ type Instructions struct {
 	Source monitor.Source
 }
 
-type Recorded struct{ Location, Date string }
+type Recorded struct {
+	Location, Date string
+	// ReviewedExclusion is one exact sentence about a population already
+	// covered by the baseline, reviewed for this historical digest only.
+	ReviewedExclusion string
+}
 
 func (i Instructions) classify() string {
 	return safety + "Is this about " + i.Topic + "? Answer only RELEVANT, IRRELEVANT or UNCERTAIN."
 }
 
+// generate marshals the baseline expression generically, so a composite
+// baseline embeds verbatim as the first child of the amendment shape below.
 func (i Instructions) generate() string {
 	earlier, _ := json.Marshal(i.Baseline.Expression)
 	return safety + `Produce only an amended ` + i.Programme + ` policy as one JSON object without Markdown, or only the word UNSUPPORTED.
@@ -56,10 +64,37 @@ Answer UNSUPPORTED if the rule needs any other fact, condition or exception, if 
 Use a supplied confirmed_date or demonstration_date as the effective date.`
 }
 
+// baselineLeaves counts the predicates in e and reports whether every one
+// cites clause "baseline". Logical nodes recurse; a leaf must use a
+// validated predicate op, and any other op is not usable.
+func baselineLeaves(e policy.Expr) (int, bool) {
+	switch e.Op {
+	case "all", "any":
+		leaves := 0
+		for _, child := range e.Children {
+			n, ok := baselineLeaves(child)
+			if !ok {
+				return 0, false
+			}
+			leaves += n
+		}
+		return leaves, true
+	case "not":
+		if len(e.Children) != 1 {
+			return 0, false
+		}
+		return baselineLeaves(e.Children[0])
+	case "eq", "ne", "lt", "lte", "gt", "gte", "in", "present":
+		return 1, e.ClauseID == "baseline"
+	default:
+		return 0, false
+	}
+}
+
 // usable reports whether the scheme can be drafted for at all.
 func (i Instructions) usable() bool {
-	e := i.Baseline.Expression
-	return i.Programme != "" && i.Topic != "" && len(e.Children) == 0 && e.ClauseID == "baseline" && len(i.Baseline.Evidence) == 1 && maps.Equal(i.Fields, i.Baseline.Fields)
+	leaves, baseline := baselineLeaves(i.Baseline.Expression)
+	return i.Programme != "" && i.Topic != "" && baseline && leaves >= 1 && len(i.Baseline.Evidence) == 1 && maps.Equal(i.Fields, i.Baseline.Fields)
 }
 
 type publicInput struct {
@@ -73,6 +108,7 @@ type publicInput struct {
 	Repair            string            `json:"repair,omitempty"`
 	Draft             *policy.Policy    `json:"draft,omitempty"`
 	earlier           policy.Expr
+	reviewedExclusion string
 }
 
 type Result struct {
@@ -106,6 +142,7 @@ func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (
 		if fixed, ok := c.Instructions.Recorded[d.SHA256]; ok && d.Mode == monitor.Historical {
 			in.Location += fixed.Location
 			in.DemonstrationDate = fixed.Date
+			in.reviewedExclusion = fixed.ReviewedExclusion
 		}
 		return in, true
 	}
@@ -169,7 +206,12 @@ func states(text, date string) bool {
 
 // Validate each predicate against its own citation. Checking that both
 // registry entries exist would still permit swapping their references.
+// A subtree that deep-equals the earlier rule is the baseline copied
+// verbatim, whether it is a single predicate or a composite tree.
 func cited(e, earlier policy.Expr, passage string) bool {
+	if reflect.DeepEqual(e, earlier) {
+		return true
+	}
 	switch e.Op {
 	case "all", "any":
 		for _, child := range e.Children {
@@ -205,7 +247,13 @@ func (in publicInput) check(p policy.Policy) string {
 	if conditional(in.Text, expansion.Passage) {
 		return "the cited sentence has a condition the rule cannot represent"
 	}
-	if exclusion.MatchString(in.Text) {
+	// Keep the original text for citations, conditions and model review.
+	// Skip just one reviewed sentence in the global exclusion scan.
+	scan := in.Text
+	if in.reviewedExclusion != "" {
+		scan = strings.Replace(scan, in.reviewedExclusion, " ", 1)
+	}
+	if exclusion.MatchString(scan) {
 		return "the release mentions an exclusion that a rule cannot hold"
 	}
 	if p.EffectiveUntil != "" {

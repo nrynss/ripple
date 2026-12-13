@@ -1,0 +1,33 @@
+{
+  "version": "ireland-baseline-under-six",
+  "effective_from": "2015-07-01",
+  "fields": {
+    "date_of_birth": "date",
+    "other_route": "boolean",
+    "under_six_card": "boolean"
+  },
+  "evidence": {
+    "baseline": {
+      "passage": "The Health Service Executive shall make available without charge a general practitioner medical and surgical service for a person who is ordinarily resident in the State and has not attained the age of six years.",
+      "source_sha256": "c7d0d1cfa999c8627f7300e4978998659b0df1b1de435b3a343fc9aed570ee0f",
+      "location": "testdata/policy/ireland/evidence.json — Act 2014 section 5 (inserted section 58B(1)); see docs/sources-ireland.md"
+    }
+  },
+  "expression": {
+    "op": "any",
+    "children": [
+      {
+        "op": "lt",
+        "field": "age_on_date",
+        "value": 6,
+        "clause_id": "baseline"
+      },
+      {
+        "op": "eq",
+        "field": "other_route",
+        "value": true,
+        "clause_id": "baseline"
+      }
+    ]
+  }
+}

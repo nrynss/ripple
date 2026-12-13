@@ -2,13 +2,16 @@ package scheme
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/documents"
+	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/monitor"
 	"github.com/nrynss/ripple/internal/policy"
 )
@@ -48,6 +51,13 @@ func TestBuiltin(t *testing.T) {
 	if s.EvaluationDate != "2024-10-29" || s.Name != "AB PM-JAY" || s.Templates.Language != "ml" {
 		t.Fatalf("%s %s %s", s.EvaluationDate, s.Name, s.Templates.Language)
 	}
+	irish, err := r.Get(Ireland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if irish.EvaluationDate != "2023-08-11" || irish.Name != "Ireland GP Visit Card (children)" || irish.Templates.Language != "en" {
+		t.Fatalf("%s %s %s", irish.EvaluationDate, irish.Name, irish.Templates.Language)
+	}
 	recorded, err := s.Recording()
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +65,7 @@ func TestBuiltin(t *testing.T) {
 	if _, ok := s.Instructions().Recorded[documents.Digest(recorded.Source)]; !ok {
 		t.Fatal("the recorded release has no date")
 	}
-	for _, id := range []string{"", "PMJAY", "ireland"} {
+	for _, id := range []string{"", "PMJAY"} {
 		if _, err := r.Get(id); err == nil {
 			t.Errorf("found %q", id)
 		}
@@ -94,7 +104,7 @@ func TestLoadRefusesDamagedBundles(t *testing.T) {
 	}
 }
 
-func TestIrishAdapterPendingRegistration(t *testing.T) {
+func TestIrishAdapterRegistered(t *testing.T) {
 	baseline := policy.Policy{Version: "baseline"}
 	fields := map[string]string{"age_on_date": "integer"}
 	a := ireland{}
@@ -128,17 +138,220 @@ func TestIrishAdapterPendingRegistration(t *testing.T) {
 	if err != nil || documents.Digest(source) != irishExcerptSHA256 {
 		t.Fatalf("pinned excerpt %v %v", documents.Digest(source), err)
 	}
-	if _, err := a.Recording(ripple.Replay); err == nil || !strings.Contains(err.Error(), "pending") || !strings.Contains(err.Error(), "#67") {
-		t.Fatalf("Recording err %v", err)
+	if recorded.ReviewedExclusion == "" || strings.Count(string(source), recorded.ReviewedExclusion) != 1 {
+		t.Fatal("expected one reviewed exclusion in the pinned release")
+	}
+	recording, err := a.Recording(ripple.Replay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if documents.Digest(recording.Source) != irishExcerptSHA256 {
+		t.Fatal("Recording source is not the pinned release")
+	}
+	rule, err := policy.Parse(recording.Rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expansion, ok := rule.Evidence["expansion"]
+	if !ok || rule.EffectiveFrom != "2023-08-11" || expansion.SourceSHA256 != irishExcerptSHA256 || expansion.Passage != "children aged under 8 in Ireland" {
+		t.Fatalf("Recording rule %+v expansion %+v %v", rule, expansion, ok)
+	}
+	if recording.Transport == nil {
+		t.Fatal("Recording has no replay transport")
+	}
+	if got := recording.Clock().UTC(); !got.Equal(time.Date(2023, 8, 12, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("Recording clock %v", got)
 	}
 	r, err := Builtin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Get(Ireland); err == nil {
-		t.Fatal("Irish scheme registered before its T9.4 bundle")
+	irish, err := r.Get(Ireland)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := r.Get(PMJAY); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := NewRegistry(irish, irish); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Error("accepted a duplicate Irish ID:", err)
+	}
+}
+
+type irishCase struct {
+	ID        string  `json:"id"`
+	Synthetic bool    `json:"synthetic"`
+	DOB       *string `json:"date_of_birth"`
+	Card      bool    `json:"under_six_card"`
+	Other     bool    `json:"other_route"`
+}
+
+type irishAnswer struct {
+	ID        string `json:"id"`
+	Synthetic bool   `json:"synthetic"`
+	Old       string `json:"old"`
+	New       string `json:"new"`
+	Group     string `json:"group"`
+	FollowUp  string `json:"follow_up"`
+}
+
+func TestIrelandMatchesAnswers(t *testing.T) {
+	r, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Get(Ireland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.EvaluationDate != "2023-08-11" {
+		t.Fatalf("evaluation date %s", s.EvaluationDate)
+	}
+	recording, err := s.Recording()
+	if err != nil {
+		t.Fatal(err)
+	}
+	amended, err := policy.Parse(recording.Rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawCases, err := fs.ReadFile(ripple.Replay, "testdata/cases/ireland/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawAnswers, err := fs.ReadFile(ripple.Replay, "testdata/cases/ireland/answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []irishCase
+	if err := json.Unmarshal(rawCases, &cases); err != nil {
+		t.Fatal(err)
+	}
+	var answers []irishAnswer
+	if err := json.Unmarshal(rawAnswers, &answers); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 200 || len(answers) != 200 {
+		t.Fatalf("got %d cases and %d answers", len(cases), len(answers))
+	}
+	byID := map[string]irishAnswer{}
+	groups := map[string]int{}
+	follows := map[string]int{}
+	for _, a := range answers {
+		if !a.Synthetic {
+			t.Fatalf("answer %s is not synthetic", a.ID)
+		}
+		if _, dup := byID[a.ID]; dup {
+			t.Fatalf("duplicate answer %s", a.ID)
+		}
+		byID[a.ID] = a
+		groups[a.Group]++
+		follows[a.FollowUp]++
+	}
+	wantGroups := map[string]int{"newly_eligible": 98, "unchanged": 100, "unclear": 2}
+	wantFollows := map[string]int{"register": 104, "extended": 16, "none": 78, "unclear": 2}
+	if len(groups) != len(wantGroups) || len(follows) != len(wantFollows) {
+		t.Fatalf("groups %v follows %v", groups, follows)
+	}
+	for group, want := range wantGroups {
+		if groups[group] != want {
+			t.Errorf("group %s got %d want %d", group, groups[group], want)
+		}
+	}
+	for follow, want := range wantFollows {
+		if follows[follow] != want {
+			t.Errorf("follow_up %s got %d want %d", follow, follows[follow], want)
+		}
+	}
+	type eligibilityKey struct {
+		dob   string
+		other bool
+	}
+	seenEligibility := map[eligibilityKey][2]string{}
+	for _, c := range cases {
+		answer, ok := byID[c.ID]
+		if !ok || !c.Synthetic {
+			t.Fatalf("case %s has no synthetic answer", c.ID)
+		}
+		delete(byID, c.ID)
+		facts := map[string]any{"under_six_card": c.Card, "other_route": c.Other}
+		dob := "\x00missing"
+		if c.DOB != nil {
+			dob = *c.DOB
+			facts["date_of_birth"] = *c.DOB
+		}
+		old, err := policy.Evaluate(s.Baseline, facts, "2023-08-11")
+		if err != nil {
+			t.Fatalf("%s old: %v", c.ID, err)
+		}
+		next, err := policy.Evaluate(amended, facts, "2023-08-11")
+		if err != nil {
+			t.Fatalf("%s new: %v", c.ID, err)
+		}
+		if string(old.Verdict) != answer.Old || string(next.Verdict) != answer.New {
+			t.Errorf("%s got %s/%s want %s/%s", c.ID, old.Verdict, next.Verdict, answer.Old, answer.New)
+		}
+		if old.Verdict == policy.Eligible && next.Verdict != policy.Eligible {
+			t.Errorf("%s lost coverage", c.ID)
+		}
+		key := eligibilityKey{dob: dob, other: c.Other}
+		verdicts := [2]string{string(old.Verdict), string(next.Verdict)}
+		if previous, found := seenEligibility[key]; found && previous != verdicts {
+			t.Errorf("%s eligibility depends on under_six_card within %v", c.ID, key)
+		}
+		seenEligibility[key] = verdicts
+	}
+	if len(byID) != 0 {
+		t.Fatalf("%d answers had no case", len(byID))
+	}
+}
+
+func TestIrelandInclusiveUpperBoundMutant(t *testing.T) {
+	r, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Get(Ireland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording, err := s.Recording()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := fs.ReadFile(ripple.Replay, s.Files.Baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := func(newPolicy []byte) evalrun.Inputs {
+		return evalrun.Inputs{
+			evalrun.SchemeFile: s.Manifest, evalrun.OldPolicyFile: baseline,
+			evalrun.NewPolicyFile: newPolicy, evalrun.TestsFile: s.Tests, evalrun.CasesFile: s.Cases,
+		}
+	}
+	report, err := evalrun.Run(inputs(recording.Rule))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != evalrun.Pass || report.Tests != evalrun.Pass {
+		t.Fatalf("unmutated run %+v", report)
+	}
+	const snippet = "\"op\": \"lt\",\n        \"field\": \"age_on_date\",\n        \"value\": 8,\n        \"clause_id\": \"expansion\""
+	mutated := bytes.Replace(recording.Rule, []byte(snippet), []byte(strings.Replace(snippet, `"op": "lt"`, `"op": "lte"`, 1)), 1)
+	if bytes.Equal(mutated, recording.Rule) {
+		t.Fatal("inclusive-bound mutant did not change the reviewed rule")
+	}
+	report, err = evalrun.Run(inputs(mutated))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != evalrun.Fail {
+		t.Fatalf("lte age_on_date 8 mutant passed: %+v", report)
+	}
+	// The first 8th-birthday check (index 10 in suite order) expects an
+	// ineligible child on the eighth birthday to stay ineligible; the
+	// inclusive mutant wrongly makes that child eligible.
+	if want := "expected ineligible/ineligible, got ineligible/eligible"; !strings.Contains(report.Reason, want) {
+		t.Fatalf("mutant reason %q does not contain %q", report.Reason, want)
 	}
 }
