@@ -146,16 +146,11 @@ to name no publisher; no consumer asserted the old PIB text.
   only PIB release URLs plus the one pinned Irish statute-book URL, so a
   live Irish release cannot yet be cross-checked that way; generalising
   it is a prerequisite for that check, not for selecting the scheme.
-- **One active scheme at a time.** `monitor_checks`, `monitor_pending`,
-  `monitored_documents` and `History`/`Recent` are keyed by mode only, so
-  the cursor test proves independence at the `monitor_state` level in a
-  shared store. The workspace polls only the active scheme's source, the
-  inbox filters documents to that source's canonical URLs, and the
-  shared `monitor_checks` row shows the most recent check by whichever
-  scheme was active (see [schemes](schemes.md)). A purely numeric Irish
-  slug in a shared DB could still cross-carry in `carry()` (pending IDs
-  are keyed by mode only); the canonical inbox filter keeps it out of
-  the other scheme's view.
+- **One active scheme at a time.** The workspace polls only the active
+  source. Each source retains its own last check, pending IDs, check interval
+  and document history across switches and restarts. A numeric Irish slug
+  and an identical PIB ID can coexist. The inbox limit applies separately
+  to each source (see [schemes](schemes.md)).
 - **Entry points outside the Go monitor are now generic.** The Go
   amendment endpoint validates a release ID through the scheme's source
   (`Source().DocumentURL`), the web live form asks for a generic

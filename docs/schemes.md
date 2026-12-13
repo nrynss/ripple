@@ -39,9 +39,10 @@ databases from before scheme selection were migrated with scheme `pmjay`,
 the only scheme such a workspace served), and runs, cases, approvals and
 outreach drafts are reachable only through a run owned under the active
 scheme. The monitor inbox shows only documents canonical for the active
-scheme's source. One limit remains: `monitor_checks` is keyed by mode only,
-so the last-check summary is the most recent check by whichever scheme was
-active then; activation refreshes it for the newly active scheme.
+scheme's source. Checks, pending IDs and archived documents are scoped by
+mode and source before applying the inbox limit. The existing mode keys
+belong to PIB, the only source served by earlier workspaces. Other sources
+use the mode and listing URL. The public mode label stays unchanged.
 
 Assistant (MCP) tools resolve the active scheme on each call and label
 every result with it: `{"mode":…,"scheme":…,"result":…}`.

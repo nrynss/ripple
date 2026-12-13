@@ -59,7 +59,7 @@ func (m *Monitor) find(ctx context.Context, where string, args ...any) (Document
 	d := Document{Mode: m.mode}
 	var published, discovered string
 	err := m.db.Reader().QueryRowContext(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status
- FROM monitored_documents WHERE mode=? AND `+where+` ORDER BY julianday(discovered_at),rowid LIMIT 1`, append([]any{m.mode}, args...)...).
+ FROM monitored_documents WHERE mode=? AND `+where+` ORDER BY julianday(discovered_at),rowid LIMIT 1`, append([]any{m.scope()}, args...)...).
 		Scan(&d.ID, &d.URL, &d.SHA256, &d.TextSHA256, &d.Text, &published, &discovered, &d.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, errExtract

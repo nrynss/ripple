@@ -528,3 +528,85 @@ func TestIrishReplaySourceMismatch(t *testing.T) {
 		t.Fatal("Irish replay accepted outside replay mode with a clock")
 	}
 }
+
+func TestSourceSwitchRetainsQueueAndChecks(t *testing.T) {
+	pib, irish, db, archive := sharedSourceMonitors(t)
+	ctx := t.Context()
+	// Leave a numeric PIB release unread. It is also a valid Irish slug.
+	ids := []string{"123", "456"}
+	var requests []string
+	pib.client.Transport = serve(&ids, &requests, func(string) *http.Response { return response(200, article) })
+	pib.limits.Releases = 1
+	refresh(t, pib, 1)
+	before := last(t, pib)
+	if before.Remaining != 1 {
+		t.Fatalf("PIB check %+v", before)
+	}
+	// An accidental request to gov.ie for 456 would return 404.
+	refresh(t, irish, 1)
+	if got := last(t, pib); got != before {
+		t.Fatalf("Irish refresh changed PIB summary: %+v", got)
+	}
+	// Now deliberately list the same ID in Ireland. Reading it there must
+	// not consume the PIB queue entry.
+	irish.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case irishListing:
+			return response(200, `<a href="/en/department-of-health/press-releases/456/">Other</a>`), nil
+		case irishDocumentURL("456"):
+			return response(200, irishFirstPage), nil
+		default:
+			t.Fatalf("unexpected URL %s", r.URL)
+			return nil, nil
+		}
+	})
+	ie := refresh(t, irish, 1)[0]
+	ids = nil
+	in := refresh(t, pib, 1)[0]
+	if in.ID != "456" || ie.ID != in.ID || in.URL != release("456") || ie.URL != irishDocumentURL("456") {
+		t.Fatalf("lost queued ID: %+v %+v", in, ie)
+	}
+	// The newer PIB document must not displace the Irish item at limit 1.
+	irish = sourceMonitor(t, db, archive, irishFixtureTransport(), nil, Irish)
+	recent, err := irish.Recent(ctx, 1)
+	if err != nil || len(recent) != 1 || recent[0].URL != ie.URL || recent[0].Mode != Live {
+		t.Fatalf("Irish inbox %+v, %v", recent, err)
+	}
+	history, err := irish.History(ctx)
+	if err != nil || len(history) != 2 || history[0].ID != irishFirstDoc || history[1].URL != ie.URL {
+		t.Fatalf("Irish history %+v, %v", history, err)
+	}
+	if _, err := pib.Find(ctx, ie.SHA256); !errors.Is(err, errExtract) {
+		t.Fatalf("Irish digest visible to PIB: %v", err)
+	}
+}
+
+func TestSourceSwitchPreservesRunningCheckAndListingReview(t *testing.T) {
+	pib, _, db, archive := sharedSourceMonitors(t)
+	ctx := t.Context()
+	if err := pib.save(ctx, Check{StartedAt: time.Now(), Outcome: Running}); err != nil {
+		t.Fatal(err)
+	}
+	irish := sourceMonitor(t, db, archive, irishFixtureTransport(), nil, Irish)
+	if c, err := irish.LastCheck(ctx); err != nil || c != nil {
+		t.Fatalf("inherited PIB check %+v, %v", c, err)
+	}
+	var outcome string
+	if err := db.Reader().QueryRowContext(ctx, "SELECT outcome FROM monitor_checks WHERE mode=?", Live).Scan(&outcome); err != nil || outcome != Running {
+		t.Fatalf("legacy PIB check %q, %v", outcome, err)
+	}
+	// Both sources fail with identical bytes. Both need a review item.
+	broken := transport(func(*http.Request) (*http.Response, error) { return response(200, "bad listing"), nil })
+	for _, m := range []*Monitor{pib, irish} {
+		m.client.Transport = broken
+		if d := refresh(t, m, 1)[0]; d.ID != "listing" || d.Status != Review {
+			t.Fatalf("listing failure %+v", d)
+		}
+	}
+	pib.client.Transport = pibFixtureTransport()
+	refresh(t, pib, 1)
+	recent, err := irish.Recent(ctx, 1)
+	if err != nil || len(recent) != 1 || recent[0].URL != irishListing || recent[0].Status != Review {
+		t.Fatalf("PIB recovery affected Irish listing %+v, %v", recent, err)
+	}
+}
