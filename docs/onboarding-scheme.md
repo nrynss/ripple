@@ -1,12 +1,11 @@
 # Onboard a scheme
 
-Ripple's engine, routes, frontend and providers are scheme-generic. A new
-scheme is mostly data files. This guide is the worked example behind
-issue #70 (T9.8): the fictional ferry scheme in
-[`tests/e2e/testdata/fictional/`](../tests/e2e/testdata/fictional/) was
-onboarded with **no edits to shared engine, route, frontend or provider
-code**, and driven through the full replay workspace, evaluator and
-approval path by [`tests/e2e/extensibility_test.go`](../tests/e2e/extensibility_test.go).
+The [fictional ferry bundle](../tests/e2e/testdata/fictional/) adds a
+`resident` field and an age threshold of 65. The
+[tests for #70](../tests/e2e/extensibility_test.go) exercise HTTP replay,
+approval and the standalone evaluator with **no changes to shared engine,
+route, frontend or provider code**. The tests use a small Go adapter and
+run without a browser or live providers.
 
 ## What is data, what is code
 
@@ -22,9 +21,12 @@ relative to the repository root):
 | `files.evidence` | Documents the baseline quotes verbatim |
 | `outreach.locales` | One template per language; `en` required, `{{case_id}}` exactly once |
 
-**Adapter code is needed only when** the scheme differs in one of these ways:
+For **offline evaluation alone**, [`scheme.Load`](../internal/scheme/scheme.go)
+accepts a nil adapter. For **workspace replay**, pass a `scheme.Adapter`
+that supplies `Source`, `Recording` and `Instructions`. The ferry adapter
+reuses `monitor.PIB` and supplies its own recording and prompts.
 
-- **Source format differs.** The monitor supports two official source
+- **Source and recording.** The monitor supports two official source
   shapes today: PIB-shaped pages (`monitor.PIB` in
   [`internal/monitor/source.go`](../internal/monitor/source.go) and
   [`internal/monitor/pib.go`](../internal/monitor/pib.go): a listing page
@@ -34,7 +36,7 @@ relative to the repository root):
   [`internal/monitor/ireland.go`](../internal/monitor/ireland.go)). A
   publisher with a different listing/document shape needs a new
   `monitor.Source` and a recording transport.
-- **Drafting instructions differ beyond programme/topic/recorded pin.**
+- **Drafting instructions.**
   The adapter's `Instructions` supplies the programme name, the topic
   sentence, and for a historical recording the location suffix and date
   pinned by source digest. Fields and baseline always come from the
@@ -58,7 +60,7 @@ to the drafting checks regardless of scheme.
    write the rule reviews `tests.json`, then record the digest:
    `sha256sum tests.json` into `suite_sha256` in the manifest. Loading
    refuses any suite whose digest differs.
-3. **Write an adapter only if needed** (above), following
+3. **Provide a workspace adapter** following
    [`internal/scheme/pmjay.go`](../internal/scheme/pmjay.go). For a
    PIB-shaped source, a test-only adapter can serve a recorded listing and
    release through a plain `http.RoundTripper` — the fictional ferry
@@ -69,6 +71,13 @@ to the drafting checks regardless of scheme.
    [`fixtures.go`](../fixtures.go). The fictional test bundle deliberately
    skips this step: it is loaded from disk by the test and never compiled
    into the production binary.
+
+   For a browser release, also wire up the replay dataset and case ID
+   validation in [fixtures.ts](../web/src/fixtures.ts), the publisher and
+   headline in [App.svelte](../web/src/App.svelte), and labels and notices
+   in Rule review, Impact and Outreach. The selector lists registered
+   schemes automatically, but several views default to PM-JAY for an
+   unrecognised scheme. Test those views with the new scheme selected.
 5. **Run the tests** (exact commands from the repository root):
 
    ```sh
@@ -86,14 +95,22 @@ to the drafting checks regardless of scheme.
    second command above pins old/new for both 200-case registered
    schemes. CI's generic `go test -race ./...` step already executes the
    extensibility tests; the standalone-evaluator step additionally stages
-   PM-JAY and Ireland through the binary (see below). To stage any scheme's
-   canonical inputs by hand, as CI does:
+   PM-JAY and Ireland through the binary. Run this example from the
+   repository root with Go, `jq` and `sha256sum` to stage the ferry inputs.
 
    ```sh
-   stage=$(mktemp -d)
-   CGO_ENABLED=0 go build -trimpath -o "$stage/ripple-eval" ./cmd/ripple-eval
-   cp <scheme.json> <old-policy.json> <new-policy.json> <tests.json> <cases.json> "$stage"
-   (cd "$stage" && ./ripple-eval run && jq -e '.status == "pass"' results.json && sha256sum results.json)
+   (
+     set -eu
+     stage=$(mktemp -d)
+     bundle=tests/e2e/testdata/fictional
+     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$stage/ripple-eval" ./cmd/ripple-eval
+     cp "$bundle/scheme.json" "$bundle/old-policy.json" "$bundle/new-policy.json" \
+       "$bundle/tests.json" "$bundle/cases.json" "$stage/"
+     cd "$stage"
+     ./ripple-eval run
+     jq -e '.status == "pass" and (.comparison.changes | length) == 24' results.json
+     sha256sum results.json
+   )
    ```
 
 6. **Report the staging hash.** Record the staged `results.json` SHA-256
@@ -128,18 +145,9 @@ scheme's canonical inputs):
 | Ireland (`ireland`, 200 changes: 98 / 100 / 2) | 2023-08-11 | `38c70d36377c939abc20b9845d5d60fac6f2276c457cdf10bf19b6a5508bda7c` |
 | Ferry, fictional (`ferry`, 24 changes: 8 / 13 / 3) | 2026-01-01 | `cacd9bdae0d2cec62daed44bc2ed6f466347483bf7a7087c7e3531aa29cbc9ac` |
 
-## Honest limits
+## Scope of the proof
 
-- The ferry bundle is **test-only**: it is not in `scheme.Builtin`, not
-  embedded by `fixtures.go`, and not served by any deployment. It proves
-  onboarding mechanics, not a real publisher integration.
-- The frontend needed no changes because it is already generic: the
-  scheme selector renders whatever `/api/workspace` lists in `schemes`.
-  A newly *registered* scheme appears there automatically; an unregistered
-  test bundle does not.
-- Live providers are unchanged. The ferry adapter reuses the supported
-  PIB source shape; a scheme on a new publisher shape still needs a new
-  monitor source (step 3), which is the one genuinely code-bearing case.
-- Live drafting remains limited to "keep the baseline, add age limits"
-  amendments. A scheme whose real amendment needs other facts needs
-  drafting-check changes, not just data files.
+The ferry bundle runs only in tests. It demonstrates a new scheme on a
+supported publisher format through the HTTP API and evaluator. Browser
+presentation, production registration and a live publisher integration
+remain separate work.
