@@ -41,7 +41,8 @@ export async function summary(answers: Answer[]): Promise<Summary | null> {
 }
 
 export function caseURL(run: string, id: string) {
-  return withScheme('/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id))
+  // get and post add the scheme after any action suffix.
+  return '/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id)
 }
 
 export function age(dob: string, evaluationDate = '2024-10-29') {

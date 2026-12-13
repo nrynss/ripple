@@ -110,12 +110,13 @@
             {/if}
             <blockquote lang={draft.language}>{draft.text}</blockquote>
             {#if !draft.approved_at}
-              {#if mode === 'live'}
+              {@const checkTranslation = mode === 'live' && draft.language === 'ml'}
+              {#if checkTranslation}
                 <p id="translation-check" class="check"><strong>Check the Malayalam before approval.</strong>
                   Confirm the AB PM-JAY name and the meaning of the English notice. Coverage includes people
                   aged exactly 70. Leave the draft unapproved if the wording excludes them or promises eligibility.</p>
               {/if}
-              <button class="action" aria-describedby={mode === 'live' ? 'translation-check' : undefined}
+              <button class="action" aria-describedby={checkTranslation ? 'translation-check' : undefined}
                 onclick={() => prepare(data.run_id, row, draft)}>Approve draft</button>
             {/if}
           {/if}

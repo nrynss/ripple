@@ -59,8 +59,13 @@ const registerGuidance = {
   link: hseLink, link_label: hseLabel,
 }
 
-async function mockWorkspace(page: Page, active: string) {
-  await page.route('**/api/workspace*', r => r.fulfill({ json: workspaceFor(active) }))
+function caseEndpoint(scheme: string, id: string, suffix = '') {
+  return (url: URL) => url.pathname === '/api/runs/r1/cases/' + id + suffix &&
+    url.searchParams.getAll('scheme').length === 1 && url.searchParams.get('scheme') === scheme
+}
+
+async function mockWorkspace(page: Page, active: string, mode = 'replay') {
+  await page.route('**/api/workspace*', r => r.fulfill({ json: { ...workspaceFor(active), mode } }))
   await page.route('**/api/review*', r => r.fulfill({ json: reviewFor(active) }))
 }
 
@@ -74,8 +79,8 @@ test('Irish case detail shows extended and register guidance with a keyboard-rea
     ],
     counts: { newly_eligible: 2, unchanged: 0, unclear: 0, losing_eligibility: 0 },
   }}))
-  await page.route('**/cases/SYN-IE-008*', r => r.fulfill({ json: detailFor('SYN-IE-008', extendedGuidance) }))
-  await page.route('**/cases/SYN-IE-007*', r => r.fulfill({ json: detailFor('SYN-IE-007', registerGuidance) }))
+  await page.route(caseEndpoint('ireland', 'SYN-IE-008'), r => r.fulfill({ json: detailFor('SYN-IE-008', extendedGuidance) }))
+  await page.route(caseEndpoint('ireland', 'SYN-IE-007'), r => r.fulfill({ json: detailFor('SYN-IE-007', registerGuidance) }))
 
   await page.goto('/#impact')
   const dialog = page.getByRole('dialog')
@@ -108,7 +113,7 @@ test('PM-JAY case detail without guidance shows no guidance panel', async ({ pag
     cases: [{ id: 'SYN-003', group: 'newly_eligible', held: false }],
     counts: { newly_eligible: 1, unchanged: 0, unclear: 0, losing_eligibility: 0 },
   }}))
-  await page.route('**/cases/SYN-003*', r => r.fulfill({ json: detailFor('SYN-003') }))
+  await page.route(caseEndpoint('pmjay', 'SYN-003'), r => r.fulfill({ json: detailFor('SYN-003') }))
 
   await page.goto('/#impact')
   const dialog = page.getByRole('dialog')
@@ -125,20 +130,15 @@ test('Irish outreach shows the guidance above the reviewed English draft', async
     cases: [{ id: 'SYN-IE-008', decision_id: 'd8', group: 'newly_eligible', held: false }],
   }}))
   const english = 'Case {{case_id}}. Free GP care in Ireland has expanded to children under 8. Please contact your caseworker to check whether your child needs to be registered for a GP visit card or will have an existing card extended automatically.'
-  let approved = false
-  await page.route('**/cases/SYN-IE-008**', r => {
-    const url = r.request().url()
-    if (r.request().method() === 'POST') {
-      const isApprove = url.endsWith('/approve')
-      if (isApprove) approved = true
-      return r.fulfill({ json: {
-        run_id: 'r1', decision_id: 'd8', case_id: 'SYN-IE-008', language: 'en', source: 'reviewed template',
-        text: english.replace('{{case_id}}', 'SYN-IE-008'), english, digest: 'verified',
-        ...(approved ? { approved_by: 'alice', approved_at: '2026-12-13T00:00:00Z' } : {}),
-      }})
-    }
-    return r.fulfill({ json: detailFor('SYN-IE-008', extendedGuidance) })
-  })
+  const draft = {
+    run_id: 'r1', decision_id: 'd8', case_id: 'SYN-IE-008', language: 'en', source: 'reviewed template',
+    text: english.replace('{{case_id}}', 'SYN-IE-008'), english, digest: 'verified',
+  }
+  await page.route(caseEndpoint('ireland', draft.case_id), r => r.fulfill({ json: detailFor(draft.case_id, extendedGuidance) }))
+  await page.route(caseEndpoint('ireland', draft.case_id, '/outreach'), r => r.fulfill({ json: draft }))
+  await page.route(caseEndpoint('ireland', draft.case_id, '/outreach/approve'), r => r.fulfill({ json: {
+    ...draft, approved_by: 'alice', approved_at: '2026-12-13T00:00:00Z',
+  }}))
 
   await page.goto('/#outreach')
   await expect(page.locator('#outreach-case option')).toHaveCount(1)
@@ -151,5 +151,58 @@ test('Irish outreach shows the guidance above the reviewed English draft', async
   await expect(page.getByText('reviewed template · Case ID inserted locally')).toBeVisible()
   await page.getByRole('button', { name: 'Approve draft' }).focus()
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('status')).toContainText('Approved by alice')
+})
+
+for (const scheme of ['ireland', 'pmjay']) test(scheme + ' live clearance and draft actions keep the scheme on the complete URL', async ({ page }) => {
+  await mockWorkspace(page, scheme, 'live')
+  const irish = scheme === 'ireland'
+  const id = irish ? 'SYN-IE-008' : 'SYN-003'
+  let held = true
+  await page.route('**/api/impact*', r => r.fulfill({ json: {
+    run_id: 'r1', active: true, counts: { newly_eligible: 1, losing_eligibility: 0, unchanged: 0, unclear: 0 },
+    cases: [{ id, decision_id: 'd1', group: 'newly_eligible', held }],
+  }}))
+  await page.route(caseEndpoint(scheme, id), r => r.fulfill({ json: {
+    ...detailFor(id, irish ? extendedGuidance : undefined), held, decision_id: 'd1',
+  }}))
+  await page.route(caseEndpoint(scheme, id, '/clear'), r => {
+    expect(r.request().method()).toBe('POST')
+    expect(r.request().postDataJSON()).toEqual({ reason: 'Verified decision' })
+    held = false
+    return r.fulfill({ json: {} })
+  })
+  const draft = {
+    run_id: 'r1', decision_id: 'd1', case_id: id, digest: 'verified',
+    language: irish ? 'en' : 'ml', source: irish ? 'reviewed template' : 'faceabot-translate/translate_text',
+    text: (irish ? 'Case ' : 'കേസ് ') + id, english: 'Case {{case_id}}',
+  }
+  await page.route(caseEndpoint(scheme, id, '/outreach'), r => {
+    expect(r.request().method()).toBe('POST')
+    expect(r.request().postDataJSON()).toEqual({ decision_id: 'd1' })
+    return r.fulfill({ json: draft })
+  })
+  await page.route(caseEndpoint(scheme, id, '/outreach/approve'), r => {
+    expect(r.request().method()).toBe('POST')
+    expect(r.request().postDataJSON()).toEqual({ decision_id: 'd1', digest: 'verified' })
+    return r.fulfill({ json: { ...draft, approved_by: 'alice', approved_at: '2026-12-13T00:00:00Z' } })
+  })
+  await page.goto('/#impact')
+  await page.getByRole('button', { name: new RegExp(id) }).click()
+  await page.getByLabel('Reason for clearing the hold').fill('Verified decision')
+  await page.getByRole('button', { name: 'Clear hold' }).click()
+  await expect(page.getByText(/0 on hold/)).toBeVisible()
+  await page.getByRole('link', { name: 'Outreach' }).click()
+  await page.getByRole('button', { name: 'Open draft' }).click()
+  const approve = page.getByRole('button', { name: 'Approve draft' })
+  await expect(approve).toBeVisible()
+  if (irish) {
+    await expect(page.locator('#translation-check')).toHaveCount(0)
+    await expect(approve).not.toHaveAttribute('aria-describedby')
+    await expect(page.locator('blockquote[lang=en]')).toContainText(id)
+  } else {
+    await expect(approve).toHaveAccessibleDescription(/AB PM-JAY.*aged exactly 70/)
+  }
+  await approve.click()
   await expect(page.getByRole('status')).toContainText('Approved by alice')
 })
