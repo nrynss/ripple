@@ -1,11 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { check, outcome, source, when, type Source } from './monitor'
+  import { check, outcome, source, verify, when, type Source, type Release } from './monitor'
 
   let data = $state<Source | null>(null)
   let busy = $state(false)
   let note = $state('')
   let failed = $state(false)
+
+  let verifying = $state('')
+  let results = $state<Record<string, string>>({})
+
+  async function verifyRelease(d: Release) {
+    if (verifying) return
+    const key = d.id + '/' + d.sha256
+    verifying = key
+    results[key] = ''
+    try {
+      results[key] = await verify(d)
+    } catch {
+      results[key] = 'Verification did not finish. Review the official release directly.'
+    } finally {
+      verifying = ''
+    }
+  }
 
   async function load() {
     if (busy) return
@@ -52,13 +69,25 @@
   {/if}
   {#if note}<p role="alert">{note}</p>{/if}
   {#if data?.documents.length}
+    {#if data.documents.some(d => d.status === 'pending')}
+      <p>Verification sends only the public release URL to a retrieval tool found through Wellknown.
+        The archived PIB text remains the source for review.</p>
+    {/if}
     <ul>
-      {#each data.documents as d (d.id + d.discovered_at)}
+      {#each data.documents as d (d.id + '/' + d.sha256)}
+        {@const key = d.id + '/' + d.sha256}
         <li>
           <a href={d.url} target="_blank" rel="noreferrer">{d.id === 'listing' ? 'Release listing' : 'Release ' + d.id}</a>
           {#if d.status === 'needs_review'}<strong>Needs manual reading</strong>{/if}
           <span>{d.published_at ? 'Published ' + when(d.published_at) : 'Found ' + when(d.discovered_at)}</span>
           {#if d.excerpt}<p>{d.excerpt}{[...d.excerpt].length >= 200 ? '…' : ''}</p>{/if}
+          {#if d.status === 'pending'}
+            <button class="verify" disabled={!!verifying} onclick={() => verifyRelease(d)}
+              aria-label={'Verify via Wellknown for release ' + d.id}>
+              {verifying === key ? 'Verifying…' : 'Verify via Wellknown'}
+            </button>
+            {#if results[key]}<p role="status">{results[key]}</p>{/if}
+          {/if}
         </li>
       {/each}
     </ul>
@@ -70,4 +99,7 @@
   li { display:block; padding:14px 0; border-top:1px solid #e3eaea; overflow-wrap:anywhere }
   li span { display:block; font-size:14px }
   li p { margin:6px 0 0 }
+  .verify { background:white; color:#00645e; border:1px solid; border-radius:8px; font:inherit; font-size:15px; font-weight:700; margin-top:12px; padding:10px 14px; cursor:pointer }
+  .verify:hover { background:#e3f7ef }
+  .verify:disabled { color:#526767; cursor:wait }
 </style>

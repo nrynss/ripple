@@ -23,3 +23,6 @@ The current adapters expect string inputs named `url` for retrieval or
 bounded, credential-free adapter that refuses redirects. Always check
 `Result.Fallback` before consuming any returned data. The selected tool
 and its evidence remain available for audit if invocation failed.
+
+The [13 December invocation record](../../docs/discovery.md) documents the
+separate opt-in live retrieval test and the reviewed Fetch Router pins.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const check = { started_at:'2026-12-13T04:30:00Z', finished_at:'2026-12-13T04:30:20Z', succeeded_at:'2026-12-13T04:30:01Z', outcome:'ok', listed:2, found:1, failed:0, remaining:0 }
-const release = { id:'123', url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=123&lang=1&reg=3', sha256:'a', status:'pending', excerpt:'A new policy', published_at:'2026-12-13T04:00:00Z', discovered_at:'2026-12-13T04:30:02Z' }
+const release = { id:'123', url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=123&lang=1&reg=3', sha256:'a'.repeat(64), status:'pending', excerpt:'A new policy', published_at:'2026-12-13T04:00:00Z', discovered_at:'2026-12-13T04:30:02Z' }
 const source = { mode:'live', every_seconds:1800, last_check:check, documents:[release] }
 
 async function live(page: Page) {
@@ -59,4 +59,31 @@ test('the live inbox refuses a replay document', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('Could not load the source status')
   await expect(page.getByText('Release 123')).toHaveCount(0)
+})
+
+test('a reviewer verifies one archived release and sees any fallback', async ({ page }) => {
+  await live(page)
+  const revised = { ...release, sha256:'b'.repeat(64), discovered_at:'2026-12-13T04:40:02Z' }
+  const unread = { ...release, id:'456', status:'needs_review' }
+  await page.route('**/api/monitor', r => r.fulfill({ json:{ ...source, documents:[release, revised, unread] } }))
+  let posts = 0
+  await page.route('**/api/monitor/*/*/verify', r => {
+    expect(r.request().method()).toBe('POST')
+    expect(r.request().headers()['idempotency-key']).toBeTruthy()
+    expect(r.request().postData()).toBeNull()
+    const doc = posts++ ? revised : release
+    expect(r.request().url()).toContain('/api/monitor/123/' + doc.sha256 + '/verify')
+    const outcome = doc === release ? { matched_words:32 } : { fallback:'direct_official_retrieval', reason:'retrieval tool call failed' }
+    return r.fulfill({ json:{ id:doc.id, sha256:doc.sha256, provider:'fetch-router', ...outcome } })
+  })
+  await page.goto('/')
+  const buttons = page.getByRole('button', { name:/Verify via Wellknown/ })
+  await expect(buttons).toHaveCount(2)
+  expect(posts).toBe(0)
+  await buttons.first().press('Enter')
+  await expect(page.getByText('fetch-router matched a passage of 32 words')).toBeVisible()
+  await buttons.last().press('Space')
+  await expect(page.getByText(/Direct official retrieval.*retrieval tool call failed/)).toBeVisible()
+  await expect(page.getByText('fetch-router matched a passage of 32 words')).toBeVisible()
+  expect(posts).toBe(2)
 })

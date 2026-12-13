@@ -64,6 +64,7 @@ type API struct {
 	history        *history.Store
 	monitor        *monitor.Monitor
 	watch          watcher
+	verification   verification
 	amendment      atomic.Pointer[amendment]
 	evaluator      []byte
 	scheme         scheme.Scheme
@@ -183,6 +184,7 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "POST /api/approve", a.approve)
 	handle(m, "GET /api/monitor", a.documents)
 	handle(m, "POST /api/monitor", a.documents)
+	handle(m, "POST /api/monitor/{id}/{digest}/verify", a.verifyRelease)
 	handle(m, "GET /api/amendments", a.extractions)
 	handle(m, "POST /api/amendments", a.extract)
 	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) {
