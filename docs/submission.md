@@ -2,7 +2,7 @@
 
 **Proposed entry** · Track 01, specialised agent · Human+Tech Week, Flourishing Cities & Communities and Human+AI Collaboration & Trust.
 
-**Pitch** · One shared engine, many welfare schemes. A welfare help desk needs to know whose decisions changed after a new rule took effect. Ripple adds a scheme as bundle data files plus, only for a new source format, a small adapter — no engine change — then switches at runtime between Ireland and India in the same deployed build. It compares the full synthetic caseload, explains each difference with its citation and leaves approval with the caseworker. Ireland's under-8 GP expansion needs review for 98 of 200 synthetic children (2 unresolved, including a missing date of birth); India's PM-JAY senior expansion needs review for 51 of 200 synthetic households (1 unresolved). Synthetic counts only — no measured public impact is claimed.
+**Pitch** · One shared engine, many welfare schemes. A welfare help desk needs to know whose decisions changed after a new rule took effect. Ripple adds a scheme as bundle data files plus, only for a new source format, a small adapter — no engine change — then switches at runtime between Ireland and India in the same deployed build. It compares the full synthetic caseload, explains each difference with its citation and leaves approval with the caseworker. Ireland's under-8 GP expansion: 98 newly eligible need review, plus 2 unresolved (100 holds, including a missing date of birth); India's PM-JAY senior expansion: 50 newly eligible plus 1 unresolved need review (51 holds). Synthetic counts only — no measured public impact is claimed.
 
 [Run locally](demo.md) · [Cover](demo/cover.png) · [Video](demo/walkthrough.mp4) · [Accessible transcript](demo/transcript.md) · [Slides](demo/Ripple.pdf) · [Editable deck](demo/Ripple.pptx)
 
@@ -23,7 +23,7 @@ One final captioned video at [demo/walkthrough.mp4](demo/walkthrough.mp4) — pr
 |---|---|
 | 0:00 | Title — one shared engine, many schemes: add a scheme as bundle data plus a small adapter only for a new source format (`docs/onboarding-scheme.md`, ferry proof). |
 | 0:08 | Selector switch IN ↔ IE in the header (jurisdiction, name, date, mode) in the same deployed build. |
-| 0:25 | Ireland: gov.ie historical inbox, cited diff, `SYN-IE-028` 8th-birthday boundary, `SYN-IE-034` unresolved missing-date-of-birth guidance, counts 98/100/2, human approval. |
+| 0:25 | Ireland: gov.ie historical inbox, cited diff, `SYN-IE-028` 8th-birthday boundary, `SYN-IE-034` unresolved missing-date-of-birth guidance, counts 98/100/2, reviewer approval step. |
 | 0:55 | India: PM-JAY senior expansion review, preview 50/149/1, `SYN-003` boundary, hold clear with reason, Malayalam draft labelled replay-simulated and approve-not-sent. |
 | 1:35 | Evidence cards: Wellknown matched receipts (Ireland live invocations); #59 India extraction + Sandcovery receipts; honest Ireland note — pinned-text extraction attempts refused, fresh-HTML live trace `VERIFIED`, workspace replay uses pinned evidence. |
 | 2:00 | MCP `tools/list` (nine tools) and `explain_case` SYN-003 returning the `scheme: pmjay` envelope. |

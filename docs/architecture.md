@@ -6,7 +6,7 @@ scheme's manifest, data files and (only for a new source format) a small
 adapter are per-scheme. This page is the map used by the README pitch, the
 slides and the submission package. Final captioned media is produced under
 issue #61 to the shared storyboard in
-[submission.md](submission.md#storyboard target-chapters); timestamps there
+[submission.md](submission.md#storyboard-target-chapters); timestamps there
 are targets until that video lands.
 
 ## Diagram
@@ -19,14 +19,16 @@ flowchart TD
     end
     subgraph Engine["One shared engine (one deployed build)"]
         MON["Monitor archive<br/>cited bytes + digests"]
-        EXT["Agent extraction (SubQ Savant)<br/>draft then independent review"]
+        EXT["Agent extraction<br/>draft then independent review<br/>live model in traces; recorded fixture in replay"]
         HIST["Policy history (DoltLite candidates)<br/>per-scheme branches"]
         EVAL["Evaluator (offline binary)<br/>compare both rules on one date"]
         KEEL["Keel + Sandcovery sandbox<br/>same binary, staged inputs"]
-        HOLD["Impact holds / decisions<br/>changed or unclear cases held"]
-        HUMAN["Human approval<br/>amendment, hold clearance, draft"]
+        HAPPROVE["Human amendment approval<br/>exact previewed version"]
         ACT["Activation<br/>approved candidate becomes active"]
-        OUT["Outreach<br/>reviewed templates, translation<br/>approve, never send"]
+        HOLD["Impact holds / decisions<br/>changed or unclear cases held"]
+        HCLEAR["Human hold clearance<br/>separate, per case, with reason"]
+        OUT["Outreach<br/>reviewed templates, translation<br/>draft only, never send"]
+        DAPPROVE["Human draft approval<br/>separate decision on<br/>exact wording; never sent"]
         MCP["MCP tools (scoped)<br/>nine tools, envelope names scheme"]
     end
     REG["Scheme registry + bundles<br/>pmjay (IN) · ireland (IE)<br/>manifest + data files + adapter if needed"]
@@ -38,18 +40,20 @@ flowchart TD
     FIB -.->|"same evaluator binary in tests"| EVAL
     PIB -->|"live polling or pinned historical excerpt"| MON
     GOVIE -->|"live polling or pinned historical excerpt"| MON
-    MON -->|"historical pinned text (replay)"| EXT
-    MON -->|"fresh official text (live trace)"| EXT
+    MON -->|"pinned historical text (source)"| EXT
+    MON -->|"fresh official text (source)"| EXT
     EXT -->|"reviewed candidate only"| HIST
-    HIST -->|candidate bytes staged| EVAL
+    HIST -->|"candidate bytes staged"| EVAL
     HIST -->|"same canonical bytes staged"| KEEL
-    EVAL -->|"counts + per-case traces"| HOLD
-    KEEL -->|"sandbox result must match offline"| HOLD
-    HOLD --> HUMAN
-    HUMAN --> ACT
-    ACT --> OUT
+    EVAL -->|"preview counts + per-case traces"| HAPPROVE
+    KEEL -->|"sandbox result must match offline preview"| HAPPROVE
+    HAPPROVE -->|"exact version approved"| ACT
+    ACT -->|"holds placed after activation"| HOLD
+    HOLD -->|"hold clearance is a separate human decision"| HCLEAR
+    HCLEAR -->|"outreach drafted after clearance"| OUT
+    OUT -->|"draft approval is a separate human decision"| DAPPROVE
     HOLD -->|"explain_case / get_impact_preview"| MCP
-    ACT --> MCP
+    ACT -->|"active scheme named in results"| MCP
     OUT -->|"draft_outreach (draft only)"| MCP
 ```
 
@@ -69,10 +73,14 @@ as follows:
    monitor adapters into the **monitor archive**, which keeps the cited
    bytes and their digests. A source may arrive live or as a pinned
    historical excerpt; the archive labels which.
-3. **Agent extraction (SubQ Savant)** drafts a typed candidate rule from
-   the archived text and an independent review call must return
-   `VERIFIED` before anything is stored. Drafts that are refused stay
-   visible to the reviewer as refused; they never become candidates.
+3. **Agent extraction** drafts a typed candidate rule from the archived
+   text and an independent review call must return `VERIFIED` before
+   anything is stored. The provider differs by path: in the live traces
+   the model is live (India #59 from the pinned PIB excerpt; Ireland #71
+   from fresh gov.ie HTML, after earlier pinned-text attempts were
+   refused), while the workspace replay uses recorded/simulated
+   providers. Drafts that are refused stay visible to the reviewer as
+   refused; they never become candidates.
 4. **Policy history (DoltLite)** stores the candidate on a per-scheme
    branch. Local checks verify every citation against the archive bytes.
 5. **Evaluator (offline binary)** compares the earlier and candidate rules
@@ -80,17 +88,24 @@ as follows:
    the digest of every input. **Keel with a Sandcovery sandbox** can run
    the same binary on the same staged inputs; the sandbox result must
    match the offline result and the sandbox is destroyed afterwards.
-6. **Impact holds / decisions** place changed or unclear cases on hold
-   after activation. Unchanged cases keep their earlier decision.
-7. **Human approval** is three separate decisions: approving the exact
-   amendment version, clearing a hold with a reason, and approving an
-   outreach draft. No assistant tool performs any of them.
-8. **Activation** makes the approved candidate the active policy for that
+   The preview counts and per-case traces go to the amendment approval
+   in step 6; they are also the basis for the holds placed in step 8.
+6. **Human amendment approval** is the first separate decision:
+   approving the exact previewed amendment version. No assistant tool
+   performs it.
+7. **Activation** makes the approved candidate the active policy for that
    scheme only.
-9. **Outreach** fills a case identifier into a reviewed template locally;
-   a translator may see only the generic template. Ripple has no send
-   operation and sends nothing.
-10. **MCP tools** (nine, scoped to the signed-in reviewer) let an assistant
+8. **Impact holds / decisions** place changed or unclear cases on hold
+   after activation. Unchanged cases keep their earlier decision.
+9. **Human hold clearance** is the second separate decision: clearing a
+   hold with a reason, per case. No assistant tool performs it.
+10. **Outreach** follows clearance for a case: it fills a case identifier
+    into a reviewed template locally; a translator may see only the
+    generic template.
+11. **Human draft approval** is the third separate decision: approving
+    the exact outreach draft wording. No assistant tool performs it.
+    Ripple has no send operation and sends nothing.
+12. **MCP tools** (nine, scoped to the signed-in reviewer) let an assistant
     inspect evidence and request drafts. Every result is labelled with
     the active scheme, and the assistant cannot approve, clear or send.
 

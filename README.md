@@ -20,7 +20,7 @@ go test ./internal/evalrun ./internal/scheme
 go test -run TestBothCountriesSameEvaluatorBinary ./tests/e2e -v
 ```
 
-![Ripple header with Ireland selected in the scheme selector, showing the jurisdiction, scheme name and 11 August 2023 date alongside the India option](docs/demo/stills/ie-selector.png)
+![Ripple header with a closed scheme selector showing the IE label, jurisdiction, scheme name and 11 August 2023 date, with Historical replay and Synthetic data chips](docs/demo/stills/ie-selector.png)
 
 ## One build, two countries
 
@@ -40,7 +40,9 @@ Ireland's expansion (in force 11 August 2023) is replayed from the pinned Depart
 ![SYN-IE-028 case detail: a child aged 8 on 11 August 2023 is unchanged because the under-8 change does not apply, with Follow-up: No follow-up needed](docs/demo/stills/ie-syn-ie-028.png)
 
 - `SYN-IE-028` turns 8 on the evaluation date: **unchanged**, “this under-8s change does not apply”. The boundary is cited, not rounded.
-- `SYN-IE-034` has no date of birth and no other route: **unclear**. The guidance panel says registration guidance is unclear and a caseworker should confirm the facts — see [the still](docs/demo/stills/ie-syn-ie-034.png).
+- `SYN-IE-034` has no date of birth and no other route: **unclear**. The guidance panel says registration guidance is unclear and a caseworker should confirm the facts.
+
+![SYN-IE-034 case detail: a synthetic household with no date of birth is unclear, registration guidance is unclear and a caseworker should confirm the facts, with Follow-up: Follow-up unclear](docs/demo/stills/ie-syn-ie-034.png)
 
 ### India: PM-JAY senior expansion
 
@@ -64,8 +66,8 @@ A reviewer approves the exact previewed version, clears the SYN-003 hold with a 
 Live, historical, simulated and fallback evidence are kept separate everywhere ([architecture](docs/architecture.md#provenance-labels)). Sanitised receipts:
 
 - **Wellknown (live, Ireland)** — actual invocation, not directory discovery alone: FetchRouter matched all 37 words of the S.I. 401/2023 Article 2 clause and a 32-word gov.ie release passage against fresh official fetches on 13 December 2026 ([discovery](docs/discovery.md), [live Ireland](docs/live-ireland.md)). Digests include clause `4bcc8437…3b272`, official HTML `6aaa8e29…150fdb`, gov.ie matched passage `6478e5a6…ba`.
-- **Ireland extraction (live trace, with a refused path kept visible)** — earlier attempts on the pinned archived text were refused (local citation failure; bare `REJECT`/`UNSUPPORTED` at independent review) and produced no candidate. A dated live trace then extracted a candidate from fresh gov.ie HTML that passed independent review (`VERIFIED`), matched the offline evaluator and the answer key in Sandcovery (sandbox `sbx_…7b9883`, destroyed; results digest `3d4fadf1…35f3`), and approved through the normal human steps. The interactive replay above still uses pinned historical evidence with recorded providers — it is not presented as a live extraction session.
-- **India extraction + sandbox (live, #59)** — from the pinned PIB excerpt, the live model drafted and reviewed the candidate (`410ab406…e6`), two Sandcovery runs matched the offline result 50/149/1 (results `68b68c5a…7511`; sandboxes `sbx_…707d8f`, `sbx_…14fa26`, both destroyed), and Faceabot produced the Malayalam draft (locally filled, board-approved in the trace) ([live workflow](docs/live-workflow.md)).
+- **Ireland extraction (live trace, with a refused path kept visible)** — earlier attempts on the pinned archived text were refused (local citation failure; bare `REJECT`/`UNSUPPORTED` at independent review) and produced no candidate. A dated live trace then extracted a candidate from fresh gov.ie HTML that passed independent review (`VERIFIED`), matched the offline evaluator and the answer key in Sandcovery (sandbox `sbx_…7b9883`, destroyed; results digest `3d4fadf1…35f3`), and activated by the simulated reviewer through the normal approval steps in the recorded trace. The interactive replay above still uses pinned historical evidence with recorded providers — it is not presented as a live extraction session.
+- **India extraction + sandbox (live, #59)** — from the pinned PIB excerpt, the live model drafted and reviewed the candidate (`410ab406…e6`), two Sandcovery runs matched the offline result 50/149/1 (results `68b68c5a…7511`; sandboxes `sbx_…707d8f`, `sbx_…14fa26`, both destroyed), and Faceabot produced the Malayalam draft (locally filled, approved in the trace by the simulated reviewer) ([live workflow](docs/live-workflow.md)).
 - **MCP (scoped)** — nine tools; a reviewer’s assistant can inspect evidence and request a draft but cannot approve, clear a hold or send. On the local replay instance used for the stills, `explain_case` for SYN-003 returned the envelope `{"mode":"replay","scheme":"pmjay","result":…}` ([recorded values](docs/architecture.md#recorded-mcp-envelope-local-replay-stills-13-december-2026)).
 
 A fallback is labelled where it occurs: PIB corroboration uses `direct_official_retrieval` when the provider returns no match, and replay providers are fixtures, never silent substitutes for the live receipts above.
