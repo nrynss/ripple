@@ -53,7 +53,8 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// One scheme per workspace, until reviewers can switch between them.
+	// PM-JAY is the default scheme; reviewers can switch the active scheme
+	// at runtime (POST /api/scheme), and the choice persists per workspace.
 	selected, err := schemes.Get(scheme.PMJAY)
 	if err != nil {
 		return nil, nil, err
@@ -71,7 +72,7 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	if c.Mode == httpapi.ModeLive {
 		live = httpapi.Live{OpenCodeAPIKey: c.OpenCodeAPIKey, Sandcovery: c.Sandcovery, PollEvery: every}
 	}
-	api, err := httpapi.Open(ctx, httpapi.Config{Scheme: selected, Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
+	api, err := httpapi.Open(ctx, httpapi.Config{Scheme: selected, Schemes: schemes, Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
 	if err != nil {
 		db.Close()
 		h.Close()

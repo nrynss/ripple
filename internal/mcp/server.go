@@ -30,9 +30,11 @@ type Unavailable string
 
 func (u Unavailable) Error() string { return string(u) }
 
-// Envelope labels every result with the workspace mode that produced it.
+// Envelope labels every result with the workspace mode and the scheme that
+// was active when the call ran.
 type Envelope struct {
 	Mode   string `json:"mode"`
+	Scheme string `json:"scheme"`
 	Result any    `json:"result"`
 }
 
@@ -43,7 +45,7 @@ type Tools struct {
 	Draft                                                   func(context.Context, Draft) (any, error)
 }
 
-func register[T any](s *sdk.Server, mode, name, description string, interval time.Duration, call func(context.Context, T) (any, error)) {
+func register[T any](s *sdk.Server, mode string, scheme func() string, name, description string, interval time.Duration, call func(context.Context, T) (any, error)) {
 	var mu sync.Mutex
 	var next time.Time
 	sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, _ *sdk.CallToolRequest, input T) (*sdk.CallToolResult, any, error) {
@@ -64,7 +66,11 @@ func register[T any](s *sdk.Server, mode, name, description string, interval tim
 			}
 			return nil, nil, errors.New("unavailable for this reviewer")
 		}
-		data, err := json.Marshal(Envelope{mode, value})
+		active := ""
+		if scheme != nil {
+			active = scheme()
+		}
+		data, err := json.Marshal(Envelope{mode, active, value})
 		if err != nil {
 			return nil, nil, errors.New("result unavailable")
 		}
@@ -72,10 +78,10 @@ func register[T any](s *sdk.Server, mode, name, description string, interval tim
 	})
 }
 
-func Handler(mode string, t Tools) http.Handler {
+func Handler(mode string, scheme func() string, t Tools) http.Handler {
 	s := sdk.NewServer(&sdk.Implementation{Name: "ripple", Version: "1.0.0"}, nil)
 	read := func(name, description string, interval time.Duration, fn Read) {
-		register(s, mode, name, description, interval, func(ctx context.Context, _ struct{}) (any, error) { return fn(ctx) })
+		register(s, mode, scheme, name, description, interval, func(ctx context.Context, _ struct{}) (any, error) { return fn(ctx) })
 	}
 	read("list_monitored_schemes", "List schemes with an amendment in this workspace. Every result states the workspace mode.", 0, t.Schemes)
 	read("check_for_updates", "Refresh the official release listing and return its documents. Replay mode uses a fixed historical listing.", time.Minute, t.Refresh)
@@ -84,7 +90,7 @@ func Handler(mode string, t Tools) http.Handler {
 	read("get_impact_preview", "Read the signed-in reviewer's current impact counts and run ID.", 0, t.Impact)
 	read("list_stale_decisions", "List the reviewer's active cases with unresolved holds.", 0, t.Stale)
 	read("get_policy_history", "Inspect the baseline and candidate versions and activation status.", 0, t.History)
-	register(s, mode, "explain_case", "Read a single case trace and the supporting evidence.", 0, t.Explain)
-	register(s, mode, "draft_outreach", "Create or reopen a translated draft for a cleared case. Cannot approve or send.", 10*time.Second, t.Draft)
+	register(s, mode, scheme, "explain_case", "Read a single case trace and the supporting evidence.", 0, t.Explain)
+	register(s, mode, scheme, "draft_outreach", "Create or reopen a translated draft for a cleared case. Cannot approve or send.", 10*time.Second, t.Draft)
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }

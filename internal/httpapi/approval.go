@@ -16,8 +16,8 @@ import (
 )
 
 // quoted reads the archived bytes again and checks that they hold the passage.
-func (a *API) quoted(e policy.Evidence) error {
-	b, err := a.archive.Read(e.SourceSHA256)
+func (a *API) quoted(st *schemeState, e policy.Evidence) error {
+	b, err := st.archive.Read(e.SourceSHA256)
 	if err != nil || !strings.Contains(string(b), e.Passage) {
 		return history.ErrPreview
 	}
@@ -28,20 +28,20 @@ func (a *API) quoted(e policy.Evidence) error {
 // evidence against the archive, and runs again on approval. The earlier
 // rule and its evidence come from the scheme in both modes. confirmedBy names the person who
 // supplied the effective date, if the release did not.
-func (a *API) openApproval(ctx context.Context, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) error {
-	for _, source := range a.scheme.Evidence {
-		if _, err := a.archive.Put(source); err != nil {
+func (a *API) openApproval(ctx context.Context, st *schemeState, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) error {
+	for _, source := range st.scheme.Evidence {
+		if _, err := st.archive.Put(source); err != nil {
 			return err
 		}
 	}
 	activator := &history.Activator{
 		History: a.history, DB: a.db, Now: time.Now,
 		Inputs: func(context.Context) (history.Pins, error) {
-			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(a.scheme.Cases), EvaluationDate: a.scheme.EvaluationDate, Mode: a.mode, SchemeSHA256: digest(a.scheme.Manifest)}, nil
+			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(st.scheme.Cases), EvaluationDate: st.scheme.EvaluationDate, Mode: a.mode, SchemeSHA256: digest(st.scheme.Manifest)}, nil
 		},
 		VerifyEvidence: func(ctx context.Context, e policy.Evidence) error {
-			if a.scheme.Established(e) {
-				return a.quoted(e)
+			if st.scheme.Established(e) {
+				return a.quoted(st, e)
 			}
 			return verify(ctx, e)
 		},
@@ -54,11 +54,11 @@ func (a *API) openApproval(ctx context.Context, c history.Candidate, confirmedBy
 		return err
 	}
 	if id != "" {
-		if err := impact.Apply(ctx, a.db, c.Scheme, a.workloadOf(c, id)); err != nil {
+		if err := impact.Apply(ctx, a.db, c.Scheme, a.workloadOf(st, c, id)); err != nil {
 			return err
 		}
 	}
-	a.amendment.Store(&amendment{c, activator, confirmedBy})
+	st.amendment.Store(&amendment{c, activator, confirmedBy})
 	return nil
 }
 
@@ -71,15 +71,15 @@ type reviewState struct {
 	DatedBy string `json:"dated_by,omitempty"`
 }
 
-func (a *API) reviewState(ctx context.Context, u Reviewer) (reviewState, error) {
-	open := a.amendment.Load()
+func (a *API) reviewState(ctx context.Context, st *schemeState, u Reviewer) (reviewState, error) {
+	open := st.amendment.Load()
 	if open == nil {
 		return reviewState{Reviewer: u.ID, Status: "none"}, nil
 	}
 	c := open.candidate
 	state := reviewState{Candidate: c, Reviewer: u.ID, DatedBy: open.datedBy}
 	// A preview of a draft that was since replaced says nothing about this one.
-	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND NOT EXISTS(SELECT 1 FROM runs WHERE runs.id=preview_owners.id AND candidate_commit<>?) ORDER BY rowid DESC LIMIT 1`, u.Tenant, u.ID, c.CandidateCommit).Scan(&state.Latest)
+	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND scheme=? AND NOT EXISTS(SELECT 1 FROM runs WHERE runs.id=preview_owners.id AND candidate_commit<>?) ORDER BY rowid DESC LIMIT 1`, u.Tenant, u.ID, st.scheme.ID, c.CandidateCommit).Scan(&state.Latest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
@@ -105,7 +105,11 @@ func (a *API) reviewState(ctx context.Context, u Reviewer) (reviewState, error) 
 }
 
 func (a *API) review(w http.ResponseWriter, r *http.Request, u Reviewer) {
-	state, err := a.reviewState(r.Context(), u)
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
+	state, err := a.reviewState(r.Context(), st, u)
 	if err != nil {
 		http.Error(w, "review unavailable", 503)
 		return
@@ -114,6 +118,10 @@ func (a *API) review(w http.ResponseWriter, r *http.Request, u Reviewer) {
 }
 
 func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
 	var req history.ApprovalRequest
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
@@ -126,7 +134,7 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ctx := r.Context()
-	state, err := a.reviewState(ctx, u)
+	state, err := a.reviewState(ctx, st, u)
 	if err != nil {
 		http.Error(w, "review unavailable", 503)
 		return
@@ -136,12 +144,12 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		http.Error(w, "review is stale or blocked", 409)
 		return
 	}
-	s, err := a.ownedRun(ctx, u, req.RunID)
+	s, err := a.ownedRun(ctx, st, u, req.RunID)
 	if err != nil || s.Status != "done" {
 		http.Error(w, "preview incomplete", 409)
 		return
 	}
-	approval, err := a.amendment.Load().activator.Approve(ctx, history.Reviewer{ID: u.ID, Authenticated: true, Human: true}, req)
+	approval, err := st.amendment.Load().activator.Approve(ctx, history.Reviewer{ID: u.ID, Authenticated: true, Human: true}, req)
 	if err != nil {
 		http.Error(w, "approval unavailable", 409)
 		return
@@ -150,7 +158,7 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		// Finish publishing decisions even if the reviewer closes this tab.
 		applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		if err := impact.Apply(applyCtx, a.db, c.Scheme, a.workload(approval.RunID)); err != nil {
+		if err := impact.Apply(applyCtx, a.db, c.Scheme, a.workloadOf(st, c, approval.RunID)); err != nil {
 			http.Error(w, "approved, impact reconciliation pending", 503)
 			return
 		}

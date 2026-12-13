@@ -32,12 +32,19 @@ type verificationView struct {
 }
 
 func (a *API) verifyRelease(w http.ResponseWriter, r *http.Request, _ Reviewer) {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
 	v := &a.verification
 	if a.mode != ModeLive {
 		http.NotFound(w, r)
 		return
 	}
-	if r.ContentLength != 0 || r.URL.RawQuery != "" {
+	// The scheme guard above consumes ?scheme=; no other query is accepted.
+	query := r.URL.Query()
+	query.Del("scheme")
+	if r.ContentLength != 0 || len(query) != 0 {
 		http.Error(w, "only an archived release can be checked", 400)
 		return
 	}
@@ -54,14 +61,14 @@ func (a *API) verifyRelease(w http.ResponseWriter, r *http.Request, _ Reviewer) 
 
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	stop := context.AfterFunc(a.watch.ctx, cancel)
+	stop := context.AfterFunc(st.watch.ctx, cancel)
 	defer stop()
-	d, err := a.monitor.Find(ctx, r.PathValue("digest"))
+	d, err := st.monitor.Find(ctx, r.PathValue("digest"))
 	if err != nil || d.ID != r.PathValue("id") {
 		http.Error(w, "pending release not found", 404)
 		return
 	}
-	text, err := a.monitor.VerifiedPassage(d, a.archive)
+	text, err := st.monitor.VerifiedPassage(d, st.archive)
 	if err != nil {
 		http.Error(w, "official archive could not be verified", 409)
 		return

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nrynss/keel/job"
 	"github.com/nrynss/keel/job/sqlitestore"
+	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/keel/stream"
 	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/policy"
@@ -20,6 +21,7 @@ import (
 // Revisions are fixed lifecycle positions, independent of broker cursor IDs.
 type Snapshot struct {
 	RunID    string               `json:"run_id"`
+	Scheme   string               `json:"scheme"`
 	Revision int                  `json:"revision"`
 	Status   string               `json:"status"`
 	Stage    string               `json:"stage"`
@@ -68,13 +70,28 @@ type records struct {
 	mode   string
 	broker *stream.Broker
 	active sync.WaitGroup
+	db     *sqlite.DB
+}
+
+// snapshotFor stamps the run's scheme, looked up from its ownership row. The
+// owner row is inserted before the job reports ready, so a missing row here
+// leaves the scheme empty rather than guessing the active one.
+func (s *records) snapshotFor(ctx context.Context, rec job.Record) Snapshot {
+	snap := snapshot(rec, s.mode)
+	if s.db != nil {
+		var sch string
+		if err := s.db.Reader().QueryRowContext(ctx, `SELECT scheme FROM preview_owners WHERE id=?`, rec.ID).Scan(&sch); err == nil {
+			snap.Scheme = sch
+		}
+	}
+	return snap
 }
 
 func (s *records) SetProgress(ctx context.Context, rec job.Record) error {
 	if err := s.Store.SetProgress(ctx, rec); err != nil {
 		return err
 	}
-	s.broker.Publish(rec.ID, snapshot(rec, s.mode).event())
+	s.broker.Publish(rec.ID, s.snapshotFor(ctx, rec).event())
 	return nil
 }
 
@@ -87,28 +104,28 @@ func (s *records) Finish(ctx context.Context, rec job.Record) error {
 	if err := s.Store.Finish(ctx, rec); err != nil {
 		return err
 	}
-	s.broker.Publish(rec.ID, snapshot(rec, s.mode).event())
+	s.broker.Publish(rec.ID, s.snapshotFor(ctx, rec).event())
 	return nil
 }
 
-func (a *API) start(ctx context.Context, user Reviewer, key string) (string, error) {
+func (a *API) start(ctx context.Context, st *schemeState, user Reviewer, key string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
 		return "", errors.New("shutting down")
 	}
 	var id string
-	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND request_key=?`, user.Tenant, user.ID, key).Scan(&id)
+	err := a.db.Reader().QueryRowContext(ctx, `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND scheme=? AND request_key=?`, user.Tenant, user.ID, st.scheme.ID, key).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
-	if !a.hasAmendment() {
+	if !st.hasAmendment() {
 		return "", noAmendment
 	}
 	if a.runner.Provider == nil {
 		return "", mcp.Unavailable("sandbox is not available")
 	}
-	candidate := a.current() // a reviewer may replace it while this runs
+	candidate := st.current() // a reviewer may replace it while this runs
 	// Start only enqueues the job. Do not allocate before committing its
 	// owner and idempotency binding. Close releases the worker on failure.
 	ready := make(chan string, 1)
@@ -121,7 +138,7 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 		if !ok {
 			return nil, errors.New("preview not reserved")
 		}
-		work := a.workloadOf(candidate, id)
+		work := a.workloadOf(st, candidate, id)
 		result, err := runner.Run(ctx, work, func(stage string) { progress(job.Progress{Stage: stage}) })
 		if err != nil {
 			a.settleSandbox(&runner)
@@ -138,36 +155,45 @@ func (a *API) start(ctx context.Context, user Reviewer, key string) (string, err
 		a.records.active.Done()
 		return "", err
 	}
-	if _, err = a.db.Writer().ExecContext(context.WithoutCancel(ctx), `INSERT INTO preview_owners(id,tenant,reviewer,request_key) VALUES(?,?,?,?)`, id, user.Tenant, user.ID, key); err != nil {
+	if _, err = a.db.Writer().ExecContext(context.WithoutCancel(ctx), `INSERT INTO preview_owners(id,tenant,reviewer,request_key,scheme) VALUES(?,?,?,?,?)`, id, user.Tenant, user.ID, key, st.scheme.ID); err != nil {
 		return "", err
 	}
 	ready <- id
 	return id, nil
 }
 
-func (a *API) ownedRun(ctx context.Context, user Reviewer, id string) (Snapshot, error) {
-	var found int
-	err := a.db.Reader().QueryRowContext(ctx, `SELECT 1 FROM preview_owners WHERE id=? AND tenant=? AND reviewer=?`, id, user.Tenant, user.ID).Scan(&found)
+func (a *API) ownedRun(ctx context.Context, st *schemeState, user Reviewer, id string) (Snapshot, error) {
+	var sch string
+	err := a.db.Reader().QueryRowContext(ctx, `SELECT scheme FROM preview_owners WHERE id=? AND tenant=? AND reviewer=?`, id, user.Tenant, user.ID).Scan(&sch)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	if sch != st.scheme.ID {
+		return Snapshot{}, sql.ErrNoRows
 	}
 	rec, err := a.records.Get(ctx, id)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return snapshot(rec, a.mode), nil
+	snap := snapshot(rec, a.mode)
+	snap.Scheme = sch
+	return snap, nil
 }
 
 func (a *API) run(w http.ResponseWriter, r *http.Request, user Reviewer) {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
-		err := a.db.Reader().QueryRowContext(r.Context(), `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? ORDER BY rowid DESC LIMIT 1`, user.Tenant, user.ID).Scan(&id)
+		err := a.db.Reader().QueryRowContext(r.Context(), `SELECT id FROM preview_owners WHERE tenant=? AND reviewer=? AND scheme=? ORDER BY rowid DESC LIMIT 1`, user.Tenant, user.ID, st.scheme.ID).Scan(&id)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 	}
-	s, err := a.ownedRun(r.Context(), user, id)
+	s, err := a.ownedRun(r.Context(), st, user, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
