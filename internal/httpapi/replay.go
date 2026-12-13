@@ -52,12 +52,17 @@ func (a *API) prepareReplay(ctx context.Context, st *schemeState) error {
 	if err != nil {
 		return err
 	}
-	return a.openApproval(ctx, st, c, "", func(_ context.Context, e policy.Evidence) error {
+	next, err := a.prepareApproval(ctx, st, c, "", func(_ context.Context, e policy.Evidence) error {
 		if e != reviewed.Evidence["expansion"] {
 			return history.ErrPreview
 		}
 		return a.quoted(st, e)
 	})
+	if err != nil {
+		return err
+	}
+	st.amendment.Store(next)
+	return nil
 }
 
 // propose commits a reviewed draft beside the earlier rule. An approved

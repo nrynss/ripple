@@ -69,6 +69,7 @@ type schemeState struct {
 	extractor  agent.Client
 	translator outreach.Translator
 	amendment  atomic.Pointer[amendment]
+	draftMu    sync.RWMutex // publish extraction status and the corresponding amendment together
 	archive    documents.Archive
 	gaps       []Gap
 	// watch and extractionCtx are replaced on every (re)activation. Requests

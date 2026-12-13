@@ -100,7 +100,7 @@ func (a *API) adopt(ctx context.Context, st *schemeState, id string) error {
 	a.mu.Lock() // an approval must not land while its amendment is replaced
 	defer a.mu.Unlock()
 	var source, raw, date, reviewer string
-	if err := a.db.Reader().QueryRowContext(ctx, `SELECT source_sha256,candidate_json,effective_from,reviewer FROM extractions WHERE id=?`, id).Scan(&source, &raw, &date, &reviewer); err != nil {
+	if err := a.db.Reader().QueryRowContext(ctx, `SELECT source_sha256,candidate_json,effective_from,reviewer FROM extractions WHERE id=? AND scheme=? AND status IN (?,?)`, id, st.scheme.ID, proposing, agent.Reviewed).Scan(&source, &raw, &date, &reviewer); err != nil {
 		return err
 	}
 	p, err := policy.Parse([]byte(raw))
@@ -121,7 +121,7 @@ func (a *API) adopt(ctx context.Context, st *schemeState, id string) error {
 	if date == "" {
 		reviewer = "" // the release itself gives the date
 	}
-	if err := a.openApproval(ctx, st, c, reviewer, func(ctx context.Context, e policy.Evidence) error {
+	next, err := a.prepareApproval(ctx, st, c, reviewer, func(ctx context.Context, e policy.Evidence) error {
 		if e != p.Evidence["expansion"] || e.SourceSHA256 != source {
 			return history.ErrPreview
 		}
@@ -134,14 +134,40 @@ func (a *API) adopt(ctx context.Context, st *schemeState, id string) error {
 			return history.ErrPreview
 		}
 		return nil
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
-	if err := a.finish(ctx, id, agent.Reviewed, "proposal", ""); err != nil {
+
+	// A poll reporting the new draft as reviewed must not race ahead
+	// of its in-memory publication. A failed commit keeps the old draft.
+	st.draftMu.Lock()
+	defer st.draftMu.Unlock()
+	tx, err := a.db.BeginWrite(ctx)
+	if err != nil {
 		return err
 	}
-	_, err = a.db.Writer().ExecContext(ctx, `UPDATE extractions SET status=? WHERE status=? AND id<>? AND scheme=?`, replaced, agent.Reviewed, id, st.scheme.ID)
-	return err
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE extractions SET status=?,stage='proposal',reason='',finished_at=?
+ WHERE id=? AND scheme=? AND status IN (?,?)`, agent.Reviewed, now(), id, st.scheme.ID, proposing, agent.Reviewed)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return sql.ErrNoRows
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE extractions SET status=? WHERE status=? AND id<>? AND scheme=?`, replaced, agent.Reviewed, id, st.scheme.ID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	st.amendment.Store(next)
+	return nil
 }
 
 func (a *API) extractions(w http.ResponseWriter, r *http.Request, _ Reviewer) {
@@ -149,33 +175,39 @@ func (a *API) extractions(w http.ResponseWriter, r *http.Request, _ Reviewer) {
 	if !ok {
 		return
 	}
-	list := []Extraction{}
-	if a.mode == ModeLive {
-		rows, err := a.db.Reader().QueryContext(r.Context(), `SELECT id,release_id,effective_from,reviewer,status,stage,reason,source_sha256,started_at,finished_at FROM extractions WHERE scheme=? ORDER BY rowid DESC LIMIT 10`, st.scheme.ID)
-		if err != nil {
-			http.Error(w, "extractions unavailable", 503)
-			return
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var e Extraction
-			if err := rows.Scan(&e.ID, &e.Release, &e.EffectiveFrom, &e.Reviewer, &e.Status, &e.Stage, &e.Reason, &e.Source, &e.StartedAt, &e.FinishedAt); err != nil {
-				http.Error(w, "extractions unavailable", 503)
-				return
-			}
-			if source := st.scheme.Source(); source != nil {
-				if url, err := source.DocumentURL(e.Release); err == nil {
-					e.URL = url
-				}
-			}
-			list = append(list, e)
-		}
-		if rows.Err() != nil {
-			http.Error(w, "extractions unavailable", 503)
-			return
-		}
+	list, err := a.extractionList(r.Context(), st)
+	if err != nil {
+		http.Error(w, "extractions unavailable", 503)
+		return
 	}
 	respond(w, 200, list)
+}
+
+func (a *API) extractionList(ctx context.Context, st *schemeState) ([]Extraction, error) {
+	list := []Extraction{}
+	if a.mode != ModeLive {
+		return list, nil
+	}
+	st.draftMu.RLock()
+	defer st.draftMu.RUnlock()
+	rows, err := a.db.Reader().QueryContext(ctx, `SELECT id,release_id,effective_from,reviewer,status,stage,reason,source_sha256,started_at,finished_at FROM extractions WHERE scheme=? ORDER BY rowid DESC LIMIT 10`, st.scheme.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e Extraction
+		if err := rows.Scan(&e.ID, &e.Release, &e.EffectiveFrom, &e.Reviewer, &e.Status, &e.Stage, &e.Reason, &e.Source, &e.StartedAt, &e.FinishedAt); err != nil {
+			return nil, err
+		}
+		if source := st.scheme.Source(); source != nil {
+			if url, err := source.DocumentURL(e.Release); err == nil {
+				e.URL = url
+			}
+		}
+		list = append(list, e)
+	}
+	return list, rows.Err()
 }
 
 func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
