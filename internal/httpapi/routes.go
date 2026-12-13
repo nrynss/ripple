@@ -132,6 +132,13 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		return nil, errors.New("invalid workspace configuration")
 	}
 	registry := c.Schemes
+	// defaultScheme is the initial active scheme. In multi-scheme mode it is
+	// resolved from the registry by Config.Scheme's ID alone: the configured
+	// copy may carry stale or mutated bytes (name, manifest, adapter), and
+	// the registry's reviewed copy is the one the workspace must serve. An
+	// unknown ID is still an error. In legacy single-scheme mode there is no
+	// registry to resolve from, so the configured copy is the scheme.
+	defaultScheme := c.Scheme
 	if len(registry.List()) == 0 {
 		if c.Scheme.ID == "" || c.Scheme.Adapter == nil {
 			return nil, errors.New("a scheme with a source adapter is required")
@@ -141,17 +148,16 @@ func Open(ctx context.Context, c Config) (*API, error) {
 			return nil, err
 		}
 	} else {
-		if c.Scheme.ID == "" || c.Scheme.Adapter == nil {
-			return nil, errors.New("a scheme with a source adapter is required")
-		}
 		for _, s := range registry.List() {
 			if s.Adapter == nil {
 				return nil, errors.New("a scheme with a source adapter is required")
 			}
 		}
-		if _, err := registry.Get(c.Scheme.ID); err != nil {
+		resolved, err := registry.Get(c.Scheme.ID)
+		if err != nil {
 			return nil, errors.New("the default scheme is not in the registry")
 		}
+		defaultScheme = resolved
 	}
 	if c.Mode != ModeReplay && c.Mode != ModeLive {
 		return nil, errors.New("mode must be replay or live")
@@ -165,7 +171,7 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		}
 	}
 	// Check the whole configuration before binding the data directory.
-	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, scheme: c.Scheme, runner: &impact.Runner{DB: c.DB}, root: ctx, directory: c.Directory, live: c.Live, registry: registry, states: map[string]*schemeState{}}
+	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, scheme: defaultScheme, runner: &impact.Runner{DB: c.DB}, root: ctx, directory: c.Directory, live: c.Live, registry: registry, states: map[string]*schemeState{}}
 	if err := a.configureMCP(c.MCPTokens); err != nil {
 		return nil, err
 	}
@@ -194,9 +200,10 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	}
 	// The persisted active scheme wins when this build still registers it.
 	// A stored scheme this build no longer registers falls back to the
-	// configured default, which activation below overwrites: downgrade
-	// tolerance, so removing a scheme cannot strand the workspace.
-	initial := c.Scheme
+	// configured default (already resolved from the registry above), which
+	// activation below overwrites: downgrade tolerance, so removing a
+	// scheme cannot strand the workspace.
+	initial := defaultScheme
 	var stored string
 	err := c.DB.Reader().QueryRowContext(ctx, "SELECT scheme FROM workspace_scheme").Scan(&stored)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

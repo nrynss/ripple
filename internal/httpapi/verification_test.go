@@ -39,13 +39,19 @@ func TestVerifyOnlyExplicitArchivedRelease(t *testing.T) {
 	request(t, s, "alice", "POST", path, "", "", 400)
 	request(t, s, "alice", "POST", path, "one", "https://untrusted.invalid", 400)
 	request(t, s, "alice", "POST", path+"?url=anything", "one", "", 400)
+	// The scheme guard consumes ?scheme=: another scheme is stale (409),
+	// the active scheme with any further parameter is still refused (400),
+	// and the active scheme alone passes both checks (the successful call
+	// below carries it).
+	request(t, s, "alice", "POST", path+"?scheme=ireland", "one", "", 409)
+	request(t, s, "alice", "POST", path+"?scheme=pmjay&foo=bar", "one", "", 400)
 	request(t, s, "alice", "POST", strings.Replace(path, "/123/", "/321/", 1), "one", "", 404)
 	request(t, s, "alice", "POST", strings.Replace(path, doc.SHA256, "missing", 1), "one", "", 404)
 
 	// Another click cannot trigger another fetch, even with a new request key.
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		r := httptest.NewRequest("POST", path, nil)
+		r := httptest.NewRequest("POST", path+"?scheme=pmjay", nil)
 		r.SetBasicAuth("alice", password)
 		r.Header.Set("Idempotency-Key", "one")
 		w := httptest.NewRecorder()

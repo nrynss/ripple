@@ -369,8 +369,56 @@ func TestCrossSchemeApprovalRefused(t *testing.T) {
 	}
 }
 
+func TestInitialSchemeResolvedFromRegistry(t *testing.T) {
+	dir := t.TempDir()
+	registry, err := scheme.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := registry.Get(scheme.PMJAY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same ID, different bytes: in multi-scheme mode only the ID may be
+	// taken from Config.Scheme; name/date/manifest/adapter come from the
+	// registry's copy.
+	mutated := registered
+	mutated.Name = "Mutated Copy"
+	mutated.EvaluationDate = "1999-01-01"
+	mutated.Manifest = []byte("mutated manifest")
+	mutated.Adapter = nil
+	h, err := history.Open(t.Context(), filepath.Join(dir, "policy.doltlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg := Config{Scheme: mutated, Schemes: registry, DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant",
+		Reviewers: map[string]string{"alice": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay}
+	a, err := Open(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(a.Handler())
+	defer func() { s.Close(); a.Close() }()
+	v, raw := view(t, s)
+	if v.Name != registered.Name || v.EvaluationDate != registered.EvaluationDate {
+		t.Fatalf("initial scheme came from the mutated copy, not the registry: %s", raw)
+	}
+	// An unknown default ID is still refused.
+	cfg.Scheme = registered
+	cfg.Scheme.ID = "nowhere"
+	if _, err := Open(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "not in the registry") {
+		t.Fatalf("unknown default scheme: %v", err)
+	}
+}
+
 func TestMCPSchemeContext(t *testing.T) {
-	_, s, stop := multiWorkspace(t, t.TempDir())
+	a, s, stop := multiWorkspace(t, t.TempDir())
 	defer stop()
 	run := startRun(t, s, "mcp-run")
 	awaitRun(t, s, run.RunID)
@@ -396,6 +444,17 @@ func TestMCPSchemeContext(t *testing.T) {
 		Result []string `json:"result"`
 	}
 
+	// Approve PM-JAY and clear SYN-003, yielding a real PM-JAY decision to
+	// carry across the switch below.
+	c := reviewOf(t, s, "/api/review").Candidate
+	approval, _ := json.Marshal(history.ApprovalRequest{RunID: run.RunID, Branch: c.Branch, BaseCommit: c.BaseCommit, CandidateCommit: c.CandidateCommit})
+	request(t, s, "alice", "POST", "/api/approve", "accept", string(approval), 200)
+	request(t, s, "alice", "POST", "/api/runs/"+run.RunID+"/cases/SYN-003/clear", "clear", `{"reason":"confirmed birthday"}`, 200)
+	detail, err := impact.Explain(t.Context(), a.db, run.RunID, "SYN-003")
+	if err != nil || detail.DecisionID == "" {
+		t.Fatalf("cleared decision: %+v %v", detail, err)
+	}
+
 	switchTo(t, s, scheme.Ireland, 200)
 	text, isErr := call("list_monitored_schemes", map[string]string{})
 	if isErr {
@@ -413,6 +472,11 @@ func TestMCPSchemeContext(t *testing.T) {
 	}
 	if _, isErr := call("explain_case", map[string]string{"run_id": run.RunID, "case_id": "SYN-003"}); !isErr {
 		t.Fatal("ie context explained a pmjay case")
+	}
+	// The draft tool is gated by the same run ownership: PM-JAY's run, case
+	// and cleared decision together are refused while Ireland is active.
+	if _, isErr := call("draft_outreach", map[string]string{"run_id": run.RunID, "case_id": "SYN-003", "decision_id": detail.DecisionID}); !isErr {
+		t.Fatal("ie context drafted outreach for a pmjay decision")
 	}
 
 	switchTo(t, s, scheme.PMJAY, 200)

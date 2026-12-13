@@ -59,16 +59,18 @@ func register[T any](s *sdk.Server, mode string, scheme func() string, name, des
 			next = now.Add(interval)
 			mu.Unlock()
 		}
+		// Label the envelope with the scheme active when the call STARTED: a
+		// switch landing while the call runs must not relabel its result.
+		active := ""
+		if scheme != nil {
+			active = scheme()
+		}
 		value, err := call(ctx, input)
 		if err != nil {
 			if gap, ok := errors.AsType[Unavailable](err); ok {
 				return nil, nil, errors.New(mode + " workspace: " + gap.Error())
 			}
 			return nil, nil, errors.New("unavailable for this reviewer")
-		}
-		active := ""
-		if scheme != nil {
-			active = scheme()
 		}
 		data, err := json.Marshal(Envelope{mode, active, value})
 		if err != nil {
