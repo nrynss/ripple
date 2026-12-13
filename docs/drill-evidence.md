@@ -20,49 +20,45 @@ value was copied host-side for the drill container and is not recorded here.
 
 ## Local packaged drill
 
-Built locally from this checkout (source `1cdeec2`, no service code
-changes; this branch was later rebased onto current main and the local
-drill re-run successfully there — per-run hashes differ, the within-run
-comparisons below are the evidence):
+The updated drill ran on 13 December 2026 against the local
+`ripple:drill60-review` image. Repeat with
+`python3 deploy/drill.py <local-image>` on a local Docker daemon. Each run
+generates its own random container names, volumes and ownership label.
+Cleanup selects resources by that label, checks volume names, then verifies
+that no labelled resources remain. The drill never pre-cleans older runs.
 
 | Item | Recorded value |
 |---|---|
-| Linux amd64 image ID | `sha256:36bc9c9d1559ed11d44fa9bd8472db1c9f4fe44310e0b607977cccc1f2f70461` |
+| Linux amd64 image ID | `sha256:708d6d9a5fd4996d922c46e375181a1e64804809d80211e40a24f0ec3386838c` |
 | Packaged evaluator SHA-256 | `2f2c82f56613b6b07097690521b995e94f715ca07ec815d039ddbe9e83474605` |
 
-The packaged smoke check passed against the same image. Six consecutive
-successful drill runs took about 7 seconds each. The table below is the
-final recorded run; its hashes and candidate commit are specific to that
-fresh synthetic volume, so they are evidence of the within-run
-comparisons, not reusable constants.
-
-Replay previews finish in tens of milliseconds unthrottled, so the drill
-containers run with `--cpus=0.1`. That widens the in-flight window so the
-pause/kill lands reproducibly; it does not change the image or data.
+The drill uses `--cpus=0.1` to give Docker time to interrupt a short replay
+preview. Docker binds the temporary services to loopback. All approvals
+and decisions below belong to disposable synthetic data.
 
 | Phase | Result | Seconds |
 |---|---|---:|
-| 1. Start, anonymous 401, health, MCP `explain_case`, preview to done | 50 newly eligible, 149 unchanged, 1 unclear, 0 losing eligibility | 1.515 |
-| 2. Interrupt (pause, kill, start), same key returns same run, new preview recovers | Interrupted on attempt 1 of 5; snapshot stayed `interrupted` on re-post | 1.686 |
-| 3. Stop source, copy `/data`, sorted manifest | 6 files, 1,539,875 bytes | 0.262 |
-| 4. Restore to fresh isolated volume, byte-compare, start, compare APIs | Byte-identical; snapshot, diff, impact and review pointer all equal | 2.003 |
-| 5. Remove containers and volumes, verify listings contain no drill names | Clean | 0.544 |
+| Start, anonymous 401, health, MCP tool listing, completed preview | 50 newly eligible, 149 unchanged, 1 unclear, 0 losing eligibility | 1.498 |
+| Pause, kill and start | Interrupted on attempt 1. Reusing the key returned the same run and identical snapshot bytes. A fresh key completed. | 2.354 |
+| Approve the recovery run, capture a stopped checkpoint and restart | Active approval, 200 cases and 51 holds. Review and impact response bytes matched after restart. | 2.807 |
+| Stop source and copy `/data` | 6 files, 887,102 bytes | 0.451 |
+| Restore into a fresh volume, compare files and start | Identical manifest, logical state, snapshot, diff, impact and review | 2.480 |
+| Remove this run's containers and volumes | Cleanup confirmed | 0.625 |
 
-Final recorded local hashes: snapshot
-`302d81ec4b9ddf0cb3d7e82ecdfc396af6c92fe827eb83bc5a058652826012c9`,
-diff `db2c6baa5dd93b8d295f8144bb3a46353183cd973ac95c60a3e8e52ad2873fb2`,
-backup manifest (SHA-256 of the sorted `hash  path` lines)
-`b5fd5b2368904bc37a2943be8eaa69bf3917b4e79774c4c5b77e0f51922c66fb`.
-Review pointer: status `pending`, branch
-`candidate/pmjay/2024-10-29-c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826`.
+The active commit was `1726316c0e192d1f98a4024e2a1c472b8b8f257d`.
+The drill joined the active policy to its approval, activation intent,
+verified recovery run and manifest. The checkpoint before restart, backup
+after restart and isolated restore had matching counts and row hashes.
+They contained 1 active approval, 1 activation intent, 400 decisions
+(200 baseline and 200 updated), 200 case impacts, 51 open holds, 2 runs,
+2 manifests, 3 jobs and 3 preview owners.
 
-Logical counts read from the backup copy of `operations.sqlite` and from
-the restored copy-out were identical: `runs` 2, `decisions` 0, `approvals` 0,
-`preview_owners` 3, `jobs` 3, `run_manifests` 2, `monitored_documents` 1,
-`outreach_drafts` 0, `extractions` 0. There is no `case_impacts` table
-before an approval is applied, so open holds are recorded as not
-applicable rather than zero. Backup top level: `operations.sqlite`,
-`policy.doltlite`, its lock file, and `documents/` with 3 sealed files.
+| SHA-256 for this run | Digest |
+|---|---|
+| Initial preview snapshot | `068d9af2bfed5b853a9ba56f02b65488f2e6037cd30f5dabad5998270f746784` |
+| Diff | `cff8240927d33f3b09f5cd734d1a9ded9c728d5cbb5a37e8dd11bb4f1af9b269` |
+| Approval, intent, active pointer, manifests, decisions and case impact rows | `8ffb23e8e70bf4bea6962de9860320935cd6a6d79cb58a25cf388f131154cb18` |
+| Sorted backup manifest | `15456ab2b4356c79251e0bc51126b89878a215f2784fa320305c860af1923b6a` |
 
 ## Hosted drill
 
@@ -122,7 +118,7 @@ recomputed host-side from the backup copies and matched.
 Logical counts from the hosted backup database: `runs` 3 (all
 `verified`), `run_manifests` 3, `jobs` 3 (all `done`), `preview_owners` 3,
 `decisions` 0, `approvals` 0, `monitored_documents` 1, `outreach_drafts` 0,
-`extractions` 0, `active_policies` 0, `activation_intents` 0. As locally,
+`extractions` 0, `active_policies` 0, `activation_intents` 0. On the serving replay
 there is no `case_impacts` table because no approval has been applied.
 Preservation is therefore proven by unchanged counts, unchanged API
 hashes, and byte-identical restore, not by non-zero decision counts.
@@ -160,8 +156,8 @@ Deviations and limits, recorded rather than smoothed over:
   [hosting](hosting.md#release-and-recovery)); the local image was built
   from this later checkout. The drill verified the deployed digest in
   place and did not redeploy.
-- No approval has been applied on either history, so decisions, approvals
-  and open holds are zero or not applicable as recorded above.
+- The hosted replay has no approvals. The local drill verifies preservation
+  of populated approvals, decisions and holds without changing hosted data.
 
 No unexplained drift was found: image and evaluator digests, payload
 hashes, database counts, backup manifest, the other-containers

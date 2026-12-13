@@ -3,7 +3,7 @@
 Run against a local Docker daemon with disposable synthetic data only:
     python3 deploy/drill.py <image>
 
-Named drill60 containers/volumes hold the data, run on loopback with
+Uniquely labelled drill60 containers/volumes hold the data, run on loopback with
 temporary credentials, and are removed in a finally block. The replay
 preview normally finishes in tens of milliseconds, so both containers
 are CPU-throttled (--cpus=0.1): that widens the in-flight window enough
@@ -16,7 +16,6 @@ import json
 import os
 import secrets
 import shutil
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -26,10 +25,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SRC_NAME = "drill60-a"
-DST_NAME = "drill60-b"
-SRC_VOL = "drill60-src"
-DST_VOL = "drill60-dst"
+RUN = secrets.token_hex(16)
+LABEL = "ripple.drill60=" + RUN
+SRC_NAME = f"drill60-{RUN}-a"
+DST_NAME = f"drill60-{RUN}-b"
+SRC_VOL = f"drill60-{RUN}-src"
+DST_VOL = f"drill60-{RUN}-dst"
 EXPECTED_COUNTS = {"newly_eligible": 50, "unchanged": 149,
                    "unclear": 1, "losing_eligibility": 0}
 
@@ -66,7 +67,7 @@ def manifest_hash(entries):
     return sha256_bytes(text.encode()), text
 
 
-def logical_counts(data_dir, work, label):
+def logical_counts(data_dir, work, label, approved):
     """Count operations tables in a host-side copy of a backup directory."""
     source = Path(data_dir) / "operations.sqlite"
     if not source.is_file():
@@ -84,38 +85,65 @@ def logical_counts(data_dir, work, label):
             "SELECT name FROM sqlite_master WHERE type='table'")}
         for table in ("runs", "decisions", "approvals", "preview_owners",
                       "jobs", "run_manifests", "outreach_drafts",
-                      "extractions", "monitored_documents"):
+                      "extractions", "monitored_documents", "case_impacts",
+                      "activation_intents", "active_policies"):
             if table in tables:
                 counts[table] = con.execute(
                     f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-        if "case_impacts" in tables:
-            counts["holds_open"] = con.execute(
-                "SELECT COUNT(*) FROM case_impacts "
-                "WHERE hold_reason<>'' AND cleared_at IS NULL").fetchone()[0]
-        else:
-            counts["holds_open"] = None
+        counts["holds_open"] = con.execute(
+            "SELECT COUNT(*) FROM case_impacts "
+            "WHERE hold_reason<>'' AND cleared_at IS NULL").fetchone()[0]
+        for table, count in {"decisions": 400, "case_impacts": 200,
+                             "holds_open": 51, "approvals": 1,
+                             "active_policies": 1, "activation_intents": 1}.items():
+            assert counts.get(table) == count, counts
+        active = con.execute("""
+            SELECT p.active_commit, a.run_id FROM active_policies p
+            JOIN approvals a ON p.approval_id=a.id AND p.active_commit=a.merged_commit
+            JOIN activation_intents i ON a.id=i.approval_id AND p.scheme=i.scheme
+            JOIN runs r ON r.id=a.run_id AND r.candidate_commit=p.active_commit
+            JOIN run_manifests m ON m.run_id=r.id
+            WHERE p.scheme='pmjay' AND a.status='active' AND r.status='verified'
+                AND r.cleanup_status='destroyed' AND m.report_json IS NOT NULL
+        """).fetchall()
+        assert active == [(approved["merged_commit"], approved["run_id"])], active
+        # Compare actual rows, including the manifest bindings, across boot.
+        h = hashlib.sha256()
+        for table in ("approvals", "activation_intents", "active_policies",
+                      "run_manifests", "decisions", "case_impacts"):
+            for row in con.execute(f'SELECT * FROM "{table}" ORDER BY 1'):
+                h.update(repr(row).encode())
+        counts["state_sha256"] = h.hexdigest()
     finally:
         con.close()
     return counts
 
 
-def drill_names():
-    containers = dockero("ps", "-a", "--format", "{{.Names}}").splitlines()
-    volumes = dockero("volume", "ls", "--format", "{{.Name}}").splitlines()
-    return ([n for n in containers if n in {SRC_NAME, DST_NAME}],
-            [v for v in volumes if v in {SRC_VOL, DST_VOL}])
+def drill_resources():
+    # The helper container carries this label too, even if docker run fails.
+    selector = ("--filter", f"label={LABEL}")
+    containers = dockero("ps", "-aq", "--no-trunc", *selector).splitlines()
+    volumes = dockero("volume", "ls", "-q", *selector).splitlines()
+    return containers, volumes
+
+
+def create_volume(name):
+    # Docker can return an existing volume without applying the requested
+    # label. Never mount it until we know this invocation owns it.
+    dockero("volume", "create", "--label", LABEL, name)
+    if name not in drill_resources()[1]:
+        raise RuntimeError("drill volume is not owned by this invocation")
 
 
 def cleanup_drill():
-    removed = []
-    containers, volumes = drill_names()
-    for name in containers:
-        docker("rm", "-f", name, check=False)
-        removed.append(name)
+    containers, volumes = drill_resources()
+    for cid in containers:
+        docker("rm", "-f", cid, check=False)
     for volume in volumes:
-        docker("volume", "rm", volume, check=False)
-        removed.append(volume)
-    return removed
+        if volume in {SRC_VOL, DST_VOL} and volume in drill_resources()[1]:
+            docker("volume", "rm", volume, check=False)
+    if any(drill_resources()):
+        raise RuntimeError(f"drill cleanup incomplete for {LABEL}")
 
 
 class Client:
@@ -135,15 +163,18 @@ class Client:
     def refresh(self):
         self.address = dockero("port", self.cid, "8080/tcp")
 
-    def request(self, path, *, post=False, key=None, login=True, timeout=5):
+    def request(self, path, *, post=False, key=None, login=True, timeout=5, body=None):
         headers = {}
         if login:
             headers["Authorization"] = "Basic " + self.auth
         if post:
             headers["Idempotency-Key"] = key
+        data = b"" if post else None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode()
         req = urllib.request.Request(
-            "http://" + self.address + path,
-            data=b"" if post else None, headers=headers)
+            "http://" + self.address + path, data=data, headers=headers)
         with self.opener.open(req, timeout=timeout) as res:
             return res.read()
 
@@ -162,6 +193,18 @@ class Client:
 
     def preview(self, key):
         return json.loads(self.request("/api/runs", post=True, key=key))
+
+    def approve(self, run_id):
+        review = json.loads(self.request("/api/review"))
+        assert review["status"] == "pending" and review["latest"] == run_id
+        body = {k: review["candidate"][k]
+                for k in ("branch", "base_commit", "candidate_commit")}
+        body["run_id"] = run_id
+        result = json.loads(self.request("/api/approve", post=True,
+                                         key="drill-approve", body=body, timeout=30))
+        assert result["status"] == "active" and result["run_id"] == run_id
+        assert result["merged_commit"] == body["candidate_commit"]
+        return result
 
     def snapshot(self, run_id):
         return json.loads(self.request(f"/api/runs/{run_id}/snapshot"))
@@ -225,25 +268,18 @@ def run_drill(image, work):
     image_id = dockero("image", "inspect", "--format", "{{.Id}}", image)
     summary["image_id"] = image_id
 
-    def container_args(volume, port):
-        return ["--read-only", "--tmpfs", "/tmp", "--cpus=0.1",
+    def container_args(volume):
+        return ["--label", LABEL, "--read-only", "--tmpfs", "/tmp", "--cpus=0.1",
                 "--mount", f"type=bind,src={credentials},dst=/run/secrets/reviewers.json,readonly",
                 "--mount", f"type=bind,src={tokens},dst=/run/secrets/mcp-tokens.json,readonly",
                 "-e", "RIPPLE_SECRET_MODE=replay",
                 "--mount", f"type=volume,src={volume},dst=/data",
                 "-e", "RIPPLE_TENANT=smoke", "-e", "RIPPLE_MODE=replay",
-                "-p", port]
+                "-p", "127.0.0.1::8080"]
 
-    # Remove only leftovers from a previous drill run (exact drill names).
-    removed = cleanup_drill()
-    if removed:
-        print(f"drill60 preclean removed: {','.join(sorted(removed))}", flush=True)
-    containers, volumes = drill_names()
-    assert not containers and not volumes, (containers, volumes)
-
-    dockero("volume", "create", SRC_VOL)
+    create_volume(SRC_VOL)
     cid_a = dockero("run", "-d", "--name", SRC_NAME,
-                    *container_args(SRC_VOL, "127.0.0.1::8080"), image_id)
+                    *container_args(SRC_VOL), image_id)
     client_a = Client(cid_a, password, token)
 
     # Phase 1: authenticated preview on the source container.
@@ -308,12 +344,13 @@ def run_drill(image, work):
     assert interrupted is not None, "no interrupted run after 5 attempts"
 
     # Re-posting the same key returns the same run; it stays interrupted
-    # and its snapshot is byte-for-byte the same parsed payload (no
+    # and its snapshot is byte-for-byte the same payload (no
     # duplicate execution changed it).
-    snap_before = client_a.snapshot(interrupted["run_id"])
+    snap_path = f"/api/runs/{interrupted['run_id']}/snapshot"
+    snap_before = client_a.request(snap_path)
     assert client_a.preview(interrupted["key"])["run_id"] == interrupted["run_id"]
-    snap_after = client_a.snapshot(interrupted["run_id"])
-    assert snap_after["status"] == "interrupted" and snap_after == snap_before, snap_after
+    snap_after = client_a.request(snap_path)
+    assert json.loads(snap_after)["status"] == "interrupted" and snap_after == snap_before, snap_after
 
     recovery = client_a.preview("drill-recovery")
     snap_rec = client_a.wait_snapshot(recovery["run_id"])
@@ -325,15 +362,36 @@ def run_drill(image, work):
     print(f"drill60 phase=2 seconds={timings['phase2_interrupted_recovery']} "
           f"attempts={attempts} interrupted_run={interrupted['run_id']}", flush=True)
 
+    # Approve only the disposable recovery run, then check both the API
+    # and stored approval, decisions, holds and manifests across restart.
+    start = time.monotonic()
+    approved = client_a.approve(recovery["run_id"])
+    review_pre = client_a.request("/api/review")
+    pointer_pre = review_pointer(review_pre)
+    assert pointer_pre["status"] == "active"
+    assert pointer_pre["candidate_commit"] == approved["merged_commit"]
+    impact_pre = client_a.request("/api/impact")
+    impact = json.loads(impact_pre)
+    assert impact["active"] and impact["run_id"] == recovery["run_id"]
+    assert len(impact["cases"]) == 200 and impact["counts"] == EXPECTED_COUNTS
+    assert sum(row["held"] for row in impact["cases"]) == 51
+    docker("stop", cid_a)
+    checkpoint = work / "checkpoint"
+    checkpoint.mkdir()
+    docker("cp", f"{cid_a}:/data/.", str(checkpoint) + "/")
+    counts_before = logical_counts(checkpoint, work, "checkpoint", approved)
+    docker("start", cid_a)
+    client_a.refresh()
+    client_a.wait_ready()
+    assert client_a.request("/api/review") == review_pre
+    assert client_a.request("/api/impact") == impact_pre
+    timings["approval_restart"] = round(time.monotonic() - start, 3)
+
     # Pre-backup pointers: phase-1 run, latest impact (the recovery run).
     snap1_pre = client_a.request(f"/api/runs/{run1}/snapshot")
     assert snap1_pre == snap1, "phase-1 snapshot changed before backup"
     diff_pre = client_a.request("/api/diff")
     assert diff_pre == diff1, "diff changed before backup"
-    impact_pre = client_a.request("/api/impact")
-    review_pre = client_a.request("/api/review")
-    pointer_pre = review_pointer(review_pre)
-    assert pointer_pre == review_pointer(review1), (pointer_pre, review_pointer(review1))
     recovery_snap = client_a.request(f"/api/runs/{recovery['run_id']}/snapshot")
     interrupted_snap = client_a.request(f"/api/runs/{interrupted['run_id']}/snapshot")
 
@@ -350,8 +408,8 @@ def run_drill(image, work):
                for name in entries), sorted(entries)
     documents = [n for n in entries if n.startswith("documents/")]
     assert documents, sorted(entries)
-    counts_backup = logical_counts(backup, work, "backup")
-    assert counts_backup.get("approvals") == 0, counts_backup
+    counts_backup = logical_counts(backup, work, "backup", approved)
+    assert counts_backup == counts_before, (counts_backup, counts_before)
     assert counts_backup.get("preview_owners", 0) >= 3, counts_backup
     summary["backup"] = {"files": len(entries), "bytes": total_bytes,
                          "manifest_sha256": mhash,
@@ -367,14 +425,9 @@ def run_drill(image, work):
     # start because docker cp out of the source loses container ownership
     # on the host; the operations guide requires UID/GID 10001.
     start = time.monotonic()
-    dockero("volume", "create", DST_VOL)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        free_port = sock.getsockname()[1]
-    port_a = client_a.address.rsplit(":", 1)[-1]
-    assert str(free_port) != port_a
+    create_volume(DST_VOL)
     cid_b = dockero("create", "--name", DST_NAME,
-                    *container_args(DST_VOL, f"127.0.0.1:{free_port}:8080"), image_id)
+                    *container_args(DST_VOL), image_id)
     client_b = Client(cid_b, password, token)
     docker("cp", str(backup) + "/.", f"{cid_b}:/data/")
     verify = work / "verify"
@@ -382,12 +435,12 @@ def run_drill(image, work):
     docker("cp", f"{cid_b}:/data/.", str(verify) + "/")
     entries_verify, _ = manifest(verify)
     assert entries_verify == entries, "restored files differ from backup"
-    counts_restored = logical_counts(verify, work, "restored")
+    counts_restored = logical_counts(verify, work, "restored", approved)
     assert counts_restored == counts_backup, (counts_restored, counts_backup)
     summary["backup"]["restored_db_counts"] = counts_restored
     # A created container cannot exec, so a one-off helper running the
     # same image as root restores ownership on the fresh volume.
-    docker("run", "--rm", "--user", "0:0",
+    docker("run", "--rm", "--label", LABEL, "--user", "0:0",
            "--mount", f"type=volume,src={DST_VOL},dst=/data",
            "--entrypoint", "/usr/bin/chown", image_id,
            "-R", "10001:10001", "/data")
@@ -404,7 +457,7 @@ def run_drill(image, work):
     restored_impact = json.loads(client_b.request("/api/impact"))
     assert restored_impact["counts"] == EXPECTED_COUNTS
     assert client_b.request("/api/impact") == impact_pre
-    assert review_pointer(client_b.request("/api/review")) == pointer_pre
+    assert client_b.request("/api/review") == review_pre
     assert client_b.request(
         f"/api/runs/{recovery['run_id']}/snapshot") == recovery_snap
     assert client_b.request(
@@ -418,8 +471,6 @@ def run_drill(image, work):
     # Phase 5: cleanup, verified by listing.
     start = time.monotonic()
     cleanup_drill()
-    containers, volumes = drill_names()
-    assert not containers and not volumes, (containers, volumes)
     timings["phase5_cleanup"] = round(time.monotonic() - start, 3)
     print(f"drill60 phase=5 seconds={timings['phase5_cleanup']} clean=true",
           flush=True)
@@ -447,27 +498,8 @@ if __name__ == "__main__":
         raise SystemExit("Run without Python optimizations")
     if len(sys.argv) != 2:
         raise SystemExit("usage: python3 deploy/drill.py <image>")
-    exit_code = 0
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            run_drill(sys.argv[1], Path(tmp))
-    except Exception as exc:  # cleanup below still runs; preserve failure
-        print(f"drill60 failed: {exc}", file=sys.stderr, flush=True)
-        exit_code = 1
-    finally:
-        # Idempotent scoped cleanup even when a phase failed.
+    with tempfile.TemporaryDirectory() as tmp:
         try:
-            leftover_containers, leftover_volumes = drill_names()
-            if leftover_containers or leftover_volumes:
-                cleanup_drill()
-                leftover_containers, leftover_volumes = drill_names()
-            if leftover_containers or leftover_volumes:
-                print("drill60 cleanup leftovers: "
-                      f"{leftover_containers} {leftover_volumes}",
-                      file=sys.stderr, flush=True)
-                exit_code = 1
-        except Exception as exc:
-            print(f"drill60 cleanup check failed: {exc}",
-                  file=sys.stderr, flush=True)
-            exit_code = 1
-    raise SystemExit(exit_code)
+            run_drill(sys.argv[1], Path(tmp))
+        finally:
+            cleanup_drill()
