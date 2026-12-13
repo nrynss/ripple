@@ -36,7 +36,15 @@ func (a *Activator) merge(ctx context.Context, id string) error {
 			return err
 		}
 		if main != i.Base {
-			return nil
+			// Tolerate another scheme's advance only while this scheme's
+			// row is unchanged since the base; merging then combines both.
+			unchanged, err := schemeUnchanged(ctx, history, i.Scheme, i.Base)
+			if err != nil {
+				return err
+			}
+			if !unchanged {
+				return nil
+			}
 		}
 		if err := a.verify(ctx, history, i); err != nil {
 			return err
@@ -45,7 +53,7 @@ func (a *Activator) merge(ctx context.Context, id string) error {
 		if err := history.QueryRowContext(ctx, "SELECT dolt_merge(?)", i.Branch).Scan(&merged); err != nil {
 			return err
 		}
-		if merged != i.Candidate {
+		if main == i.Base && merged != i.Candidate {
 			return ErrStaleBase
 		}
 		return nil

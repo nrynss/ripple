@@ -236,7 +236,9 @@ func TestRejectStaleOrUnauthenticatedApproval(t *testing.T) {
 	if _, err := f.History.Seed(ctx, "other", old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
+	// Seeding another scheme advances main without touching this scheme's
+	// row, so it no longer stales the base; the failed run still refuses.
+	if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, impact.ErrUnverified) {
 		t.Fatal(err)
 	}
 	var n int
@@ -268,13 +270,11 @@ func TestRecoverIntentAfterUnrelatedCommit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if phase == "after-merge" {
-				f.assertActive(t, f.req.CandidateCommit)
-			} else {
-				f.assertActive(t, f.req.BaseCommit)
-				if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
-					t.Fatalf("retry stale approval: %v", err)
-				}
+			// An unrelated seed advances main without changing this scheme's
+			// row, so recovery merges and activates in both phases.
+			f.assertActive(t, f.req.CandidateCommit)
+			if _, err := f.Approve(ctx, f.reviewer, f.req); err != nil {
+				t.Fatalf("retry approval after unrelated commit: %v", err)
 			}
 			c, err := f.History.Propose(ctx, "other", base, next.Evidence["expansion"].SourceSHA256, next, tests)
 			if err != nil {
