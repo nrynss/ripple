@@ -30,7 +30,7 @@ const (
 type Live struct {
 	OpenCodeAPIKey string
 	Sandcovery     sandcovery.Config
-	// Transport carries monitor, model and registry requests. Nil uses net/http.
+	// Transport carries monitor, model, registry and tool requests. Nil uses net/http.
 	Transport http.RoundTripper
 	// PollEvery schedules source checks. Zero leaves only manual ones.
 	PollEvery time.Duration
@@ -125,9 +125,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	} else {
 		a.sandbox = provider
 	}
-	// With no approved provider the resolver queues manual translation.
-	a.translator = outreach.Translator{Templates: a.scheme.Templates, Resolver: discovery.Resolver{Transport: c.Transport}}
-	a.lacks("translation", "Use manual translation because no translation provider is approved.")
+	a.translator = outreach.Live(a.scheme.Templates, c.Transport)
 	return nil
 }
 

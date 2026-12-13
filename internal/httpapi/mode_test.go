@@ -68,10 +68,10 @@ func TestLiveNeverSubstitutesReplay(t *testing.T) {
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	v, raw := view(t, s)
-	if v.Mode != ModeLive || v.Amendment || len(v.Unavailable) != 3 {
+	if v.Mode != ModeLive || v.Amendment || len(v.Unavailable) != 2 {
 		t.Fatal(raw)
 	}
-	for _, want := range []string{"OPENCODE_API_KEY is not configured", "SANDCOVERY_API_KEY is not configured", "no translation provider"} {
+	for _, want := range []string{"OPENCODE_API_KEY is not configured", "SANDCOVERY_API_KEY is not configured"} {
 		if !strings.Contains(raw, want) {
 			t.Fatalf("missing %q in %s", want, raw)
 		}
@@ -104,6 +104,20 @@ func TestLiveNeverSubstitutesReplay(t *testing.T) {
 	var rows int
 	if err := a.db.Reader().QueryRow("SELECT (SELECT count(*) FROM runs)+(SELECT count(*) FROM preview_owners)+(SELECT count(*) FROM monitored_documents)").Scan(&rows); err != nil || rows != 0 {
 		t.Fatal("live workspace stored a replay record", rows, err)
+	}
+}
+
+func TestLiveTranslationUnavailableQueuesManual(t *testing.T) {
+	net := &offline{}
+	a, err := openMode(t, t.TempDir(), ModeLive, Live{Transport: net})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if net.calls.Load() != 0 || a.translator.Call == nil || len(a.translator.Resolver.Trusted) != 1 {
+		t.Fatal("expected a configured, idle live translator")
+	}
+	if text, source := a.translator.Translate(t.Context()); text != "" || source != "manual_translation" || net.calls.Load() != 1 {
+		t.Fatal("failed discovery did not queue manual translation")
 	}
 }
 
@@ -162,7 +176,7 @@ func TestLiveWithProviders(t *testing.T) {
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	v, raw := view(t, s)
-	if len(v.Unavailable) != 1 || v.Unavailable[0].Capability != "translation" || strings.Contains(raw, providerCanary) {
+	if len(v.Unavailable) != 0 || strings.Contains(raw, providerCanary) {
 		t.Fatal(raw)
 	}
 	if _, ok := a.runner.Provider.(*impact.Sandcovery); !ok || net.calls.Load() != 0 {

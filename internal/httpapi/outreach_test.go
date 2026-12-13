@@ -3,12 +3,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"testing"
+
 	"github.com/nrynss/ripple/internal/discovery"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/outreach"
-	"strings"
-	"testing"
 )
 
 func TestDraftApproval(t *testing.T) {
@@ -40,13 +41,34 @@ func TestDraftApproval(t *testing.T) {
 	}
 	clear("SYN-003")
 	request(t, s, "bob", "POST", path, "private", body, 404)
+	// A pending draft from an earlier release cannot be approved after
+	// the scheme's wording changes. Opening again must regenerate it.
+	old := outreach.Replay(outreach.Templates{Language: "ml", Text: map[string]string{
+		"en": "Old notice for {{case_id}}.", "ml": "കേസ് {{case_id}}.",
+	}})
+	prior, err := outreach.Review(t.Context(), a.db, old, run, "SYN-003", decision, nil)
+	if err != nil || prior.Text == "" {
+		t.Fatal("could not create prior version", err)
+	}
+	stale := `{"decision_id":"` + decision + `","digest":"` + prior.Digest + `"}`
+	request(t, s, "alice", "POST", path+"/approve", "old-version", stale, 409)
+	// An edited local translation is also a new version, even with
+	// identical English wording. Machine output has no local equivalent.
+	old.Templates.Text["en"] = a.scheme.Templates.Text["en"]
+	edited, err := outreach.Review(t.Context(), a.db, old, run, "SYN-003", decision, nil)
+	if err != nil || edited.Digest == prior.Digest || edited.Text != prior.Text {
+		t.Fatal("prior translation unavailable", err)
+	}
+	request(t, s, "alice", "POST", path+"/approve", "old-translation", strings.Replace(stale, prior.Digest, edited.Digest, 1), 409)
 	var draft outreach.Draft
 	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", path, "draft", body, 200)), &draft); err != nil {
 		t.Fatal(err)
 	}
-	if draft.Source != "demo/translate" || !strings.Contains(draft.Text, "SYN-003") || draft.Language != "ml" || draft.ApprovedAt != "" {
+	if draft.Source != "demo/translate" || strings.Count(draft.Text, "SYN-003") != 1 || draft.Language != "ml" ||
+		draft.ApprovedAt != "" || draft.Digest == edited.Digest || draft.English != a.scheme.Templates.Text["en"] {
 		t.Fatalf("draft %+v", draft)
 	}
+	request(t, s, "alice", "POST", path+"/approve", "stale-version", stale, 409)
 	approve := `{"decision_id":"` + decision + `","digest":"` + draft.Digest + `"}`
 	request(t, s, "alice", "POST", path+"/approve", "wrong", strings.ReplaceAll(approve, draft.Digest, "wrong"), 409)
 	request(t, s, "alice", "POST", path+"/approve", "wrong-case", strings.ReplaceAll(approve, decision, detail("SYN-007")), 409)
@@ -58,8 +80,19 @@ func TestDraftApproval(t *testing.T) {
 	update("ineligible")
 	request(t, s, "alice", "POST", path+"/approve", "changed", approve, 409)
 	update("eligible")
+	if _, err := a.db.Writer().Exec("UPDATE case_impacts SET cleared_at=NULL WHERE decision_id=?", decision); err != nil {
+		t.Fatal(err)
+	}
+	request(t, s, "alice", "POST", path+"/approve", "hold-restored", approve, 409)
+	clear("SYN-003")
 	request(t, s, "alice", "POST", path+"/approve", "ok", approve, 200)
 	request(t, s, "alice", "POST", path+"/approve", "repeat", approve, 409)
+	// An approval remains an immutable historical record even if the
+	// current wording changes again after approval.
+	historyDraft, err := outreach.Review(t.Context(), a.db, old, run, "SYN-003", decision, nil)
+	if err != nil || historyDraft.ApprovedBy != "alice" || historyDraft.Digest != draft.Digest || historyDraft.ApprovedAt == "" {
+		t.Fatal("approved version changed", err)
+	}
 	clear("SYN-007")
 	tr := outreach.Replay(a.scheme.Templates)
 	called := false
@@ -81,7 +114,8 @@ func TestDraftApproval(t *testing.T) {
 	stop()
 	_, s, stop = workspace(t, dir)
 	defer stop()
-	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", path, "reopen", body, 200)), &draft); err != nil || draft.ApprovedBy != "alice" || draft.ApprovedAt == "" {
+	var reopened outreach.Draft
+	if err := json.Unmarshal([]byte(request(t, s, "alice", "POST", path, "reopen", body, 200)), &reopened); err != nil || reopened != historyDraft {
 		t.Fatal("approval history unavailable", err)
 	}
 }
