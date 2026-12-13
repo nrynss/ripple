@@ -26,12 +26,8 @@ func (a *API) configureMCP(tokens map[string]string) error {
 				return errors.New("MCP credentials must differ from UI credentials")
 			}
 		}
-		handlers[hash] = mcp.Handler(a.mode, func() string {
-			if st := a.active(); st != nil {
-				return st.scheme.ID
-			}
-			return ""
-		}, a.tools(Reviewer{Tenant: a.tenant, ID: id}))
+		user := Reviewer{Tenant: a.tenant, ID: id}
+		handlers[hash] = mcp.Handler(a.mode, func() mcp.Tools { return a.tools(user) })
 	}
 	a.assistant = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -55,7 +51,9 @@ func (a *API) configureMCP(tokens map[string]string) error {
 // always reads the workspace the reviewers currently see. Run and case IDs
 // from another scheme are refused by the same ownership checks as the UI.
 func (a *API) tools(user Reviewer) mcp.Tools {
+	st := a.active()
 	return mcp.Tools{
+		Scheme: st.scheme.ID,
 		Schemes: func(context.Context) (any, error) {
 			a.statesMu.RLock()
 			ids := []string{}
@@ -68,9 +66,8 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			slices.Sort(ids)
 			return ids, nil
 		},
-		Refresh: a.assistantCheck,
+		Refresh: func(ctx context.Context) (any, error) { return a.assistantCheck(ctx, st) },
 		Pending: func(ctx context.Context) (any, error) {
-			st := a.active()
 			state, err := a.reviewState(ctx, st, user)
 			if err != nil {
 				return nil, err
@@ -82,14 +79,12 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			return pending, nil
 		},
 		Diff: func(context.Context) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}
 			return st.current(), nil
 		},
 		Impact: func(ctx context.Context) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}
@@ -100,7 +95,6 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			return map[string]any{"run_id": view.RunID, "counts": view.Counts, "active": view.Active, "mode": a.mode}, nil
 		},
 		Stale: func(ctx context.Context) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}
@@ -112,7 +106,6 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			return map[string]any{"run_id": view.RunID, "cases": held}, nil
 		},
 		History: func(ctx context.Context) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}
@@ -124,7 +117,6 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			return map[string]any{"scheme": c.Scheme, "base_commit": c.BaseCommit, "candidate_commit": c.CandidateCommit, "status": state.Status, "baseline": c.OldPolicy, "candidate": c.NewPolicy}, nil
 		},
 		Explain: func(ctx context.Context, input mcp.Case) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}
@@ -137,7 +129,6 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			return map[string]any{"run_id": view.RunID, "case": e.CaseRow, "old": e.Old, "new": e.New, "old_evidence": e.OldEvidence, "new_evidence": e.NewEvidence, "hold_reason": e.HoldReason}, nil
 		},
 		Draft: func(ctx context.Context, input mcp.Draft) (any, error) {
-			st := a.active()
 			if !st.hasAmendment() {
 				return nil, noAmendment
 			}

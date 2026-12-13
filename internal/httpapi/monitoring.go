@@ -40,8 +40,7 @@ type watcher struct {
 }
 
 // Polling is per scheme state: activateState starts the active scheme's
-// poller and deactivation stops it, so only the active scheme is ever polled
-// (see docs/schemes.md on the shared monitor_checks row).
+// poller and deactivation stops it. Each source keeps its own check history.
 
 type sourceDocument struct {
 	ID           string    `json:"id"`
@@ -71,9 +70,8 @@ func (a *API) source(ctx context.Context, st *schemeState) (sourceView, error) {
 		return v, err
 	}
 	docs, err := st.monitor.Recent(ctx, inboxSize)
-	// Both schemes' documents coexist in the shared monitor tables, keyed by
-	// mode only. The inbox shows only documents canonical for this scheme's
-	// source, so a switch never mixes another scheme's releases in.
+	// Recent is source-scoped. Also verify the canonical URL before
+	// displaying any stored document in this scheme's inbox.
 	source := st.scheme.Source()
 	for _, d := range docs {
 		if source != nil && !source.Canonical(d.ID, d.URL) {
@@ -104,8 +102,8 @@ func (a *API) checkSource(ctx context.Context, st *schemeState) (sourceView, err
 	return a.source(ctx, st)
 }
 
-func (a *API) assistantCheck(ctx context.Context) (any, error) {
-	v, err := a.checkSource(ctx, a.active())
+func (a *API) assistantCheck(ctx context.Context, st *schemeState) (any, error) {
+	v, err := a.checkSource(ctx, st)
 	if _, limited := errors.AsType[monitor.Limited](err); limited {
 		return nil, mcp.Unavailable("the official source cannot be checked again yet")
 	}

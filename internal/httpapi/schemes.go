@@ -363,6 +363,7 @@ func schemeMigrated(ctx context.Context, db *sqlite.DB, table string, want []str
 	if err != nil {
 		return false, err
 	}
+	var indexes []string
 	for rows.Next() {
 		// index_list yields (seq, name, unique, origin, partial); scan by
 		// position so a driver returning extra columns still works.
@@ -376,9 +377,16 @@ func schemeMigrated(ctx context.Context, db *sqlite.DB, table string, want []str
 		}
 		name, _ := vals[1].(string)
 		unique, _ := vals[2].(int64)
-		if name == "" || unique != 1 {
-			continue
+		if name != "" && unique == 1 {
+			indexes = append(indexes, name)
 		}
+	}
+	// Exhaust index_list before querying index_info. The pool may only
+	// have one reader, held by rows until it reaches EOF.
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, name := range indexes {
 		info, err := db.Reader().QueryContext(ctx, `PRAGMA index_info("`+strings.ReplaceAll(name, `"`, `""`)+`")`)
 		if err != nil {
 			return false, err
@@ -402,7 +410,7 @@ func schemeMigrated(ctx context.Context, db *sqlite.DB, table string, want []str
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }
 
 // rebuildSchemeTable replaces table with its v2 shape in ONE write

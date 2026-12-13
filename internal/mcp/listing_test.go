@@ -18,7 +18,7 @@ func TestWellknownManifest(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	rec := httptest.NewRecorder()
-	Handler("replay", nil, Tools{}).ServeHTTP(rec, req)
+	Handler("replay", func() Tools { return Tools{} }).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("tools/list returned %d", rec.Code)
 	}

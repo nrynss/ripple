@@ -21,6 +21,7 @@ import (
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
+	"github.com/nrynss/ripple/internal/mcp"
 	"github.com/nrynss/ripple/internal/scheme"
 	"github.com/nrynss/ripple/internal/store"
 )
@@ -417,6 +418,42 @@ func TestInitialSchemeResolvedFromRegistry(t *testing.T) {
 	}
 }
 
+func TestMCPBindsSchemeBeforeDispatch(t *testing.T) {
+	a, _, stop := multiWorkspace(t, t.TempDir())
+	defer stop()
+
+	// Force a switch after the handler binds its envelope and before the
+	// tool reads its candidate. Both must refer to the original workspace.
+	handler := mcp.Handler(a.mode, func() mcp.Tools {
+		bound := a.tools(Reviewer{Tenant: a.tenant, ID: "alice"})
+		if _, err := a.switchTo(t.Context(), scheme.Ireland); err != nil {
+			t.Error(err)
+		}
+		return bound
+	})
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_amendment_diff","arguments":{}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var reply struct {
+		Result struct{ Content []struct{ Text string } }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || len(reply.Result.Content) != 1 {
+		t.Fatalf("unexpected tool response %d: %v", rec.Code, err)
+	}
+	var env struct {
+		Scheme string
+		Result history.Candidate
+	}
+	if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &env); err != nil {
+		t.Fatal(err)
+	}
+	if a.active().scheme.ID != scheme.Ireland || env.Scheme != scheme.PMJAY || env.Result.Scheme != scheme.PMJAY {
+		t.Fatalf("active=%s envelope=%s candidate=%s", a.active().scheme.ID, env.Scheme, env.Result.Scheme)
+	}
+}
+
 func TestMCPSchemeContext(t *testing.T) {
 	a, s, stop := multiWorkspace(t, t.TempDir())
 	defer stop()
@@ -510,6 +547,23 @@ func TestSchemeInboxFilter(t *testing.T) {
 	switchTo(t, s, scheme.PMJAY, 200)
 	if docs := docsOf(); len(docs) != 1 || docs[0].ID != "2069177" {
 		t.Fatalf("pmjay inbox after switch back %+v", docs)
+	}
+}
+
+func TestSchemeStorageMigrationSingleReader(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.Reader().SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := migratePreviewOwners(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateExtractions(ctx, db); err != nil {
+		t.Fatal(err)
 	}
 }
 
