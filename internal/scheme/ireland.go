@@ -29,6 +29,7 @@ func (ireland) Instructions(baseline policy.Policy, fields map[string]string) ag
 		Topic:     "expanding free GP visit cards for children in Ireland",
 		Fields:    fields,
 		Baseline:  baseline,
+		Source:    monitor.Irish,
 		Recorded: map[string]agent.Recorded{irishExcerptSHA256: {
 			Location: " — opening announcement, first body paragraph", Date: "2023-08-11",
 		}},

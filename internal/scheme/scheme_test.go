@@ -109,6 +109,12 @@ func TestIrishAdapterPendingRegistration(t *testing.T) {
 	if !ok || recorded.Date != "2023-08-11" || recorded.Location != " — opening announcement, first body paragraph" {
 		t.Fatalf("recorded %+v %v", recorded, ok)
 	}
+	if instructions.Source != monitor.Irish {
+		t.Fatalf("Irish instructions source %v", instructions.Source)
+	}
+	if got := (pmjay{}).Instructions(policy.Policy{}, nil); got.Source != monitor.PIB {
+		t.Fatalf("PM-JAY instructions source %v", got.Source)
+	}
 	if a.Source().Listing() != "https://www.gov.ie/en/department-of-health/" || a.Source() != monitor.Irish {
 		t.Fatalf("Irish source %v", a.Source())
 	}

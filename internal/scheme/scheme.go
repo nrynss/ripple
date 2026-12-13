@@ -136,7 +136,10 @@ func (s Scheme) Instructions() agent.Instructions {
 func (s Scheme) Recording() (Recording, error) { return s.Adapter.Recording(s.files) }
 
 // Source routes monitoring to this scheme's official source. A scheme
-// loaded only for offline evaluation has no adapter and no source to poll.
+// loaded only for offline evaluation has no adapter and no source to poll;
+// the PIB default below exists for those offline/eval-only schemes.
+// Production httpapi.Open refuses a scheme without an adapter, so workspace
+// routing never silently falls back to PIB.
 func (s Scheme) Source() monitor.Source {
 	if s.Adapter == nil {
 		return monitor.PIB

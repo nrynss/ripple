@@ -43,7 +43,8 @@ type Config struct {
 	Replay    bool
 	Limits    Limits
 	// Source is the official publisher to poll. Nil defaults to PIB, for
-	// callers that only ever read PIB releases.
+	// direct PIB-only callers (see New); production workspace routing sets
+	// it from the scheme and never relies on the default.
 	Source Source
 }
 
@@ -69,9 +70,15 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 	}
 	source := c.Source
 	if source == nil {
+		// Deliberate PIB default for direct PIB-only callers. Production
+		// httpapi.Open refuses a scheme without an adapter, so a workspace
+		// never silently falls back to PIB through this path.
 		source = PIB
 	}
 	mode := Live
+	// Replay transports are trusted fixture implementations matched to the
+	// configured source; arbitrary transports with Replay:true remain the
+	// caller's responsibility, as before.
 	if fixture, ok := c.Transport.(replayTransport); ok {
 		if !c.Replay {
 			return nil, errors.New("historical transport requires replay mode")
@@ -105,6 +112,14 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	m := &Monitor{db: c.DB, archive: documents.Archive(c.Directory), client: client, clock: c.Clock, mode: mode, busy: make(chan struct{}, 1), limits: c.Limits, source: source}
 	return m, m.resume(ctx)
+}
+
+// Source returns the official publisher this monitor is configured to poll.
+func (m *Monitor) Source() Source {
+	if m == nil {
+		return nil
+	}
+	return m.source
 }
 
 func (m *Monitor) key(target string) string { return m.mode + " " + target }

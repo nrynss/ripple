@@ -39,6 +39,7 @@ func (pmjay) Instructions(baseline policy.Policy, fields map[string]string) agen
 		Topic:     "expanding AB PM-JAY health coverage to senior citizens",
 		Fields:    fields,
 		Baseline:  baseline,
+		Source:    monitor.PIB,
 		Recorded: map[string]agent.Recorded{pmjayExcerptSHA256: {
 			Location: " — Background, paragraph 1, first sentence after the comma", Date: "2024-10-29",
 		}},

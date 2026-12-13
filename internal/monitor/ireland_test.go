@@ -435,3 +435,92 @@ func TestIrishSlugAndOrigin(t *testing.T) {
 		t.Fatalf("PIB client transport %+v", pibM.client.Transport)
 	}
 }
+
+func TestIrishExtractionFailures(t *testing.T) {
+	nonUTF8 := string([]byte{0xff, 0xfe, 0xfd}) + irishPage("Broken Story", "2026-12-10T09:30:00+01:00", "<p>Body text.</p>")
+	for name, body := range map[string]string{
+		"missing h1":           `<html><body><ul><li>Published on: <time datetime="2026-12-10T09:30:00+01:00">10 December 2026</time></li></ul><div class="rich-text"><p>Body text.</p></div></body></html>`,
+		"empty h1":             `<html><body><h1>   </h1><ul><li>Published on: <time datetime="2026-12-10T09:30:00+01:00">10 December 2026</time></li></ul><div class="rich-text"><p>Body text.</p></div></body></html>`,
+		"missing published li": `<html><body><h1>Broken Story</h1><ul><li>Last updated on: <time datetime="2026-12-12T10:00:00+01:00">later</time></li></ul><div class="rich-text"><p>Body text.</p></div></body></html>`,
+		"li without datetime":  `<html><body><h1>Broken Story</h1><ul><li>Published on: <time>10 December 2026</time></li></ul><div class="rich-text"><p>Body text.</p></div></body></html>`,
+		"unparseable datetime": `<html><body><h1>Broken Story</h1><ul><li>Published on: <time datetime="not-a-date">10 December 2026</time></li></ul><div class="rich-text"><p>Body text.</p></div></body></html>`,
+		"non-UTF8 body":        nonUTF8,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := transport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.String() {
+				case irishListing:
+					return response(200, `<a href="/en/department-of-health/press-releases/broken-story/">Broken</a>`), nil
+				case irishDocumentURL("broken-story"):
+					return response(200, body), nil
+				default:
+					t.Fatalf("unexpected request %v", r.URL)
+					return nil, nil
+				}
+			})
+			m := openSource(t, t.TempDir(), tr, nil, Irish)
+			if d := refresh(t, m, 1)[0]; d.Status != Review || d.ID != "broken-story" || d.Text != "" {
+				t.Fatalf("%+v", d)
+			}
+			refresh(t, m, 0)
+		})
+	}
+}
+
+func TestIrishLiveReleaseRejectsPinnedText(t *testing.T) {
+	// The pinned plain text is only a historical replay body. In live mode
+	// the HTML extraction must fail rather than yield a verified release.
+	excerpt, err := os.ReadFile("../../testdata/policy/ireland/doh-release-2023.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != irishDocumentURL(irishPinnedSlug) {
+			t.Fatalf("unexpected request %v", r.URL)
+			return nil, nil
+		}
+		return response(200, string(excerpt)), nil
+	})
+	m := openSource(t, t.TempDir(), tr, nil, Irish)
+	d, err := m.Release(t.Context(), irishPinnedSlug)
+	if !errors.Is(err, errExtract) {
+		t.Fatalf("Release err %v, want extraction failure", err)
+	}
+	if d.Status == Pending || d.Text != "" || d.SHA256 != "" {
+		t.Fatalf("Release yielded %+v", d)
+	}
+	history, err := m.History(t.Context())
+	if err != nil || len(history) != 1 || history[0].ID != irishPinnedSlug || history[0].Status != Review || history[0].Text != "" {
+		t.Fatalf("history %+v %v", history, err)
+	}
+	if _, err := m.VerifiedPassage(history[0], m.archive); err == nil {
+		t.Fatal("pinned text verified as a live Irish release")
+	}
+}
+
+func TestIrishReplaySourceMismatch(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	excerpt, err := os.ReadFile("../../testdata/policy/ireland/doh-release-2023.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2023, 8, 12, 9, 0, 0, 0, time.UTC) }
+	tr := IrishReplay(excerpt, clock)
+	archive := filepath.Join(dir, "documents")
+	// A nil Source defaults to PIB, so an Irish replay must be refused.
+	if _, err := New(t.Context(), Config{DB: db, Directory: archive, Transport: tr, Clock: clock, Replay: true}); err == nil {
+		t.Fatal("Irish replay accepted for the default PIB source")
+	}
+	// An Irish replay without replay mode must be refused.
+	if _, err := New(t.Context(), Config{DB: db, Directory: archive, Transport: tr, Source: Irish}); err == nil {
+		t.Fatal("Irish replay accepted outside replay mode")
+	}
+	if _, err := New(t.Context(), Config{DB: db, Directory: archive, Transport: tr, Clock: clock, Source: Irish}); err == nil {
+		t.Fatal("Irish replay accepted outside replay mode with a clock")
+	}
+}

@@ -33,7 +33,7 @@ const (
 
 var irishSlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// A slug longer than the pinned release is not a real gov.ie slug.
+// Slugs are capped at 200 characters (the pinned release slug is 94).
 const irishSlugMax = 200
 
 func (irishSource) Name() string      { return "Irish Department of Health" }

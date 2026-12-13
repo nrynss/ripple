@@ -76,20 +76,24 @@ the 300 KB live pages. Run them with
 | Done-when bullet | Test |
 |---|---|
 | Replay the pinned historical amendment separately with an injected clock; before the instant nothing is listed, after it the pinned release is pending with the pinned text, digest and published instant; restart deduplicates | `TestIrishReplayAcrossRestart` |
-| Deduplication across restart (live-shaped) and independent restarts | `TestIrishLiveListingAndExtraction`, `TestSourceIndependentCursors` |
+| Restart deduplication and independent restarts | `TestIrishReplayAcrossRestart`, `TestSourceIndependentCursors` |
 | Only department press links are fetched, from canonical URLs, with the Irish user agent; other-department, other-host, plain-HTTP and bare-index links are ignored; a duplicated link fetches once | `TestIrishLiveListingAndExtraction` |
 | Replacement preservation: a cited release stays pending and verifiable after a revision, a presentation-only change is a duplicate, and restored text is a new change beside the revision | `TestIrishReplacementPreservation` (PIB's `TestCitedReleaseStaysPending` is unchanged) |
 | Malformed markup: a release without a rich-text body and a listing with no release links each become one review item | `TestIrishMalformedMarkup` |
+| Extraction failures (missing/empty `<h1>`, missing `Published on:` item, its `<time>` without `datetime`, an unparseable datetime, non-UTF8 bytes) each become one review item; the pinned plain text read live is not a verified release; an Irish replay is refused for the default PIB source and outside replay mode | `TestIrishExtractionFailures`, `TestIrishLiveReleaseRejectsPinnedText`, `TestIrishReplaySourceMismatch` |
 | Redirects are refused and never followed off-origin | `TestIrishRedirectRefused` |
 | Cancellation during a check leaves it `interrupted` | `TestIrishCancellation` |
 | Extraction failure / evidence reuse: an Irish document is refused by the PIB monitor, a PIB document by the Irish monitor, and a forged canonical URL by its own monitor | `TestCrossSchemeVerificationRefused` |
 | Slug and origin strictness (invalid slugs rejected as extraction failures; non-canonical and off-origin URLs are not canonical) | `TestIrishSlugAndOrigin` |
 | Evidence and instructions route by scheme, with no PIB change: the Irish adapter supplies its programme, topic and recorded date and the gov.ie source; PIB still routes to `monitor.PIB`; Ireland is not yet registered | `TestIrishAdapterPendingRegistration`, `TestBuiltin` in `internal/scheme` |
+| Instructions are bound to their monitor source: PM-JAY instructions refuse an Irish monitor's pending release at the source stage without drafting | `TestCrossSchemeInstructionsRefused` in `internal/agent` |
 | Independent cursors: PIB and Irish monitors sharing one store keep separate `monitor_state` rows for their listing URLs, and both find nothing new after restart | `TestSourceIndependentCursors` |
 
 PIB behaviour is covered by the pre-existing monitor, agent and httpapi
 suites, which pass unchanged apart from the `VerifiedPassage` call-site
-move from the document to the monitor that owns the source.
+move from the document to the monitor that owns the source. The
+`errExtract`/`errBackOff` wording was generalised from PIB-specific text
+to name no publisher; no consumer asserted the old PIB text.
 
 ## Limits
 
@@ -114,6 +118,22 @@ move from the document to the monitor that owns the source.
   the Irish adapter's `Recording` therefore returns a pending-rule error
   and this issue demonstrates replay only at monitor level. Choosing a
   scheme per workspace is [#68](https://github.com/nrynss/ripple/issues/68).
-- **One scheme per workspace.** `monitor_checks` is keyed by mode, so the
-  cursor test proves independence at the `monitor_state` / document level
-  in a shared store; a single workspace still serves one scheme's checks.
+- **One scheme per workspace.** `monitor_checks`, `monitor_pending`,
+  `monitored_documents` and `History`/`Recent` are keyed by mode only, so
+  the cursor test proves independence at the `monitor_state` level in a
+  shared store; a single workspace still serves one scheme's checks. A
+  purely numeric Irish slug in a shared DB could cross-carry in `carry()`
+  (pending IDs are also keyed by mode only) — acceptable under
+  one-scheme-per-workspace, to revisit if multi-scheme stores arrive.
+- **PIB-shaped entry points remain outside the Go monitor.** The Go
+  amendment endpoint now validates a release ID through the scheme's
+  source (`Source().DocumentURL`), but the web live form still asks for a
+  numeric PRID (`pattern="[0-9]{1,12}"`, "Release number" in
+  `web/src/lib/Live.svelte`), `releaseURL()` in
+  `web/src/lib/workspace.ts` still builds a PIB `PressReleasePage` URL,
+  `sourceURL()` in `web/src/lib/review/review.ts` still accepts only
+  `pib.gov.in` locations, and discovery's Wellknown retrieval
+  (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
+  only the PIB URL shape. Generalising those — or routing them by scheme
+  — is a prerequisite before registering Ireland in
+  [T9.4](https://github.com/nrynss/ripple/issues/67).
