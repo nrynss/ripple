@@ -75,21 +75,65 @@ The independent Python MCP 1.30.0 probe listed nine tools and matched the
 browser API's run ID and counts for 50 newly eligible, 149 unchanged,
 one unclear and zero losing eligibility.
 
-## Optional Wellknown publication
+## Wellknown listing
 
-No public registration or external reachability check was performed.
-After the owner approves public metadata and a TLS endpoint, follow
-[Wellknown's announcement guide](https://wellknown.network/docs/submit).
+[Ripple Policy Review](https://wellknown.network/agents/ripple-policy-review)
+is a verified listing for the [hosted replay](hosting.md). The Streamable HTTP
+endpoint is `https://ripple.nryn.dev/mcp`. Discovery is public. Every MCP call
+requires a separate reviewer-scoped Bearer token.
 
-1. Prepare an inline manifest with a public name and summary, protocol
-   `mcp`, endpoint type `mcp_streamable_http` and the approved public
-   `https://<host>/mcp` URL. Declare the Bearer authentication requirement
-   using the current registry schema. Omit all private repository links,
-   credentials, cases and run identifiers.
-2. Submit the manifest through `POST https://wellknown.network/api/v1/submit`.
-   Keep the returned claim URL private and complete ownership verification.
-3. Search the registry for the public listing and inspect observed status.
-   Record its public URL, UTC time and observed authentication requirement
-   separately from an authorized client's tool list and call result. An
-   unauthenticated probe should receive 401. Keep authentication enabled
-   even if this prevents the crawler from listing tools.
+### Evidence from 13 December 2026
+
+| UTC | Observation |
+|---|---|
+| 04:59:24 | Anonymous `tools/list` returned 401 with a Bearer challenge. The valid MCP token returned 401 with a Basic challenge on both `/api/approve` and the draft approval route. Both requests used empty objects with no valid approval target. |
+| 04:59–05:00 | Authenticated `tools/list` returned 200 and the nine tools below. `list_monitored_schemes` returned 200, replay mode and one scheme. |
+| 05:00:21 | Wellknown accepted the [approved manifest](../deploy/wellknown.json) and recorded [live status](https://wellknown.network/api/v1/agents/ripple-policy-review/status), matching TLS hostname, valid chain and required Bearer authentication. |
+| 05:01:32 | The [public record](https://wellknown.network/api/v1/agents/ripple-policy-review) confirmed ownership via DNS TXT on `ripple.nryn.dev`. |
+| 05:01:38 | [Anonymous search](https://wellknown.network/api/v1/search?q=ripple-policy-review&protocol=mcp&limit=5) returned `ripple-policy-review`, ID `ag_ftgdcgyud2bd`, with the expected HTTPS endpoint. The published name, summary, protocol, endpoint and nine skills matched the manifest. |
+
+The authenticated client used the desktop network through a temporary SSH
+forward with TLS verification on the host. Credentials stayed on the host.
+The registry made its own observation. Its **live** label describes endpoint
+reachability. Ripple was running a historical replay. The [anonymous tool
+observation](https://wellknown.network/api/v1/agents/ripple-policy-review/tools)
+had no current schema because authentication remained enabled. The public
+skills are declarations. The [external assistant comparison](https://github.com/nrynss/ripple/issues/58)
+is a separate check.
+
+### Authenticated input schemas
+
+All inputs were objects. Each named field below was a required string.
+The SHA-256 of the map from tool name to input schema, serialized by Python
+`json.dumps` with sorted keys and compact separators, was
+`ddff07b3cedaf11988f8dd2ffaea599f639ae38119ffd08f2691cfd27e91c9f2`.
+
+| Tool | Fields |
+|---|---|
+| `list_monitored_schemes`, `check_for_updates`, `list_pending_amendments`, `get_amendment_diff`, `get_impact_preview`, `list_stale_decisions`, `get_policy_history` | None |
+| `explain_case` | `run_id`, `case_id` |
+| `draft_outreach` | `run_id`, `case_id`, `decision_id` |
+
+No repository link, credentials, case values, example IDs or results were
+published. The approved metadata is checked offline against the MCP server
+by `go test -count=1 ./internal/mcp -run '^TestWellknownManifest$'`.
+The owner account holds the listing key. The submission's claim URL stays
+in the [desktop keyring](credentials.md).
+
+### Rotate access or withdraw the listing
+
+1. To rotate an MCP token, generate a new independent random value for that
+   reviewer or remove their entry to revoke access. Atomically replace the
+   protected host token map, preserving UID 10001 and mode 0400. Recreate
+   only Ripple with the recorded image and [deployment settings](hosting.md).
+   Require 401 with the old token and check the replacement against
+   `tools/list`. Confirm that it still receives 401 on UI approval routes.
+2. To withdraw publication, sign in as the verified owner. On the agent's
+   owner page remove the inline submission as described in
+   [Wellknown's publication guide](https://wellknown.network/docs/submit).
+   Recheck anonymous search, the record and its provenance. If another
+   source still lists the endpoint, request removal from Wellknown.
+3. Withdrawing metadata does not revoke tokens. To retire assistant access,
+   revoke the token map entries as above. Removing the DNS TXT proof alone
+   does not withdraw the listing. Review the [ownership instructions](https://wellknown.network/docs/claim)
+   before changing the proof. Keep the workspace DNS and shared proxy intact.

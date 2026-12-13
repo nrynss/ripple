@@ -37,8 +37,8 @@ checks the HTTPS client ran on the host with a temporary loopback SSH forward
 through that desktop to the public hostname on port 443. The client verified
 the hostname and TLS chain. Credentials stayed out of the desktop command
 line and test output. Direct requests from the server to Cloudflare received
-a 403 challenge. Check the intended external client's network before
-[registration](https://github.com/nrynss/ripple/issues/57). No shared firewall
+a 403 challenge. [Wellknown verified the endpoint](mcp.md#wellknown-listing) from its network.
+Check each external client's network separately. No shared firewall
 or proxy settings changed.
 
 | Check | Result |

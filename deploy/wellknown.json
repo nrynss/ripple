@@ -1,0 +1,55 @@
+{
+  "manifest": {
+    "name": "Ripple Policy Review",
+    "kind": "mcp_server",
+    "summary": "Authenticated reviewers can compare benefits policy changes, inspect synthetic cases and prepare translated drafts in a historical replay. Tools cannot approve decisions, clear holds or send messages.",
+    "protocols": [
+      "mcp"
+    ],
+    "endpoints": [
+      {
+        "url": "https://ripple.nryn.dev/mcp",
+        "type": "mcp_streamable_http",
+        "auth": "bearer"
+      }
+    ],
+    "skills": [
+      {
+        "name": "check_for_updates",
+        "description": "Refresh the official release listing and return its documents. Replay mode uses a fixed historical listing."
+      },
+      {
+        "name": "draft_outreach",
+        "description": "Create or reopen a translated draft for a cleared case. Cannot approve or send."
+      },
+      {
+        "name": "explain_case",
+        "description": "Read a single case trace and the supporting evidence."
+      },
+      {
+        "name": "get_amendment_diff",
+        "description": "Compare the amendment with the approved baseline by clause."
+      },
+      {
+        "name": "get_impact_preview",
+        "description": "Read the signed-in reviewer's current impact counts and run ID."
+      },
+      {
+        "name": "get_policy_history",
+        "description": "Inspect the baseline and candidate versions and activation status."
+      },
+      {
+        "name": "list_monitored_schemes",
+        "description": "List schemes with an amendment in this workspace. Every result states the workspace mode."
+      },
+      {
+        "name": "list_pending_amendments",
+        "description": "List pending or blocked candidates for review."
+      },
+      {
+        "name": "list_stale_decisions",
+        "description": "List the reviewer's active cases with unresolved holds."
+      }
+    ]
+  }
+}
