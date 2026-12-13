@@ -5,7 +5,7 @@ export type Source = {
     started_at: string, finished_at?: string, succeeded_at?: string
     outcome: string, listed: number, found: number, failed: number, remaining: number
   }
-  documents: { id: string, url: string, status: string, excerpt: string, published_at?: string, discovered_at: string }[]
+  documents: { id: string, url: string, sha256: string, status: string, excerpt: string, published_at?: string, discovered_at: string }[]
 }
 
 async function read(res: Response): Promise<Source> {
@@ -46,4 +46,24 @@ export function outcome(s: Source) {
   if (c.failed) parts.push(c.failed + ' could not be read')
   if (c.remaining) parts.push(c.remaining + ' left for the next check')
   return parts.join(' · ')
+}
+
+export type Release = Source['documents'][number]
+
+export async function verify(d: Release) {
+  if (!/^[0-9]{1,12}$/.test(d.id) || !/^[0-9a-f]{64}$/.test(d.sha256)) throw new Error('Invalid release')
+  const res = await fetch('/api/monitor/' + d.id + '/' + d.sha256 + '/verify', {
+    method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(55000),
+  })
+  if (res.status === 429) return 'One verification per minute. Please try later.'
+  if (res.status === 409) return 'The official archive could not be verified. Check the source before review.'
+  if (!res.ok) throw new Error('Verification failed')
+  const v = await res.json()
+  if (v.id !== d.id || v.sha256 !== d.sha256) throw new Error('Unexpected release')
+  if (v.fallback === 'direct_official_retrieval') {
+    const detail = v.reason ? ' (' + v.reason + ')' : ''
+    return 'Direct official retrieval. ' + (v.provider || 'Wellknown') + ' could not confirm the passage' + detail + '.'
+  }
+  if (v.fallback || !v.provider || !Number.isInteger(v.matched_words) || v.matched_words <= 0) throw new Error('Unexpected verification')
+  return v.provider + ' matched a passage of ' + v.matched_words + ' words in this archived release.'
 }

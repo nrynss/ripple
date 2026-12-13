@@ -104,6 +104,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 		return err
 	}
 	a.archive = documents.Archive(dir)
+	a.verification.check = discovery.Resolver{Transport: c.Transport}.VerifyRelease
 	if strings.TrimSpace(c.OpenCodeAPIKey) == "" {
 		a.lacks("extraction", "OPENCODE_API_KEY is not configured")
 	} else {
@@ -126,7 +127,7 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	}
 	// With no approved provider the resolver queues manual translation.
 	a.translator = outreach.Translator{Templates: a.scheme.Templates, Resolver: discovery.Resolver{Transport: c.Transport}}
-	a.lacks("translation", "no translation provider is approved")
+	a.lacks("translation", "Use manual translation because no translation provider is approved.")
 	return nil
 }
 
