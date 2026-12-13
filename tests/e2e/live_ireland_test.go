@@ -24,10 +24,8 @@ package e2e
 // Wellknown search and the FetchRouter tool are anonymous, so no Wellknown
 // key is passed. RIPPLE_LIVE_IRELAND_OUT, when set, receives a scrubbed JSON
 // manifest (0600): digests, counts, short sandbox IDs, provider call
-// metadata and model reply text. Model replies appear ONLY in that manifest
-// (scrubbed of credentials and case identifiers); no key, prompt, case data
-// beyond synthetic counts, or full sandbox ID is written, and the reply text
-// is never copied into documentation beyond at most a short verdict quote.
+// metadata, reply digests and fixed verdict tokens. Never copy arbitrary
+// provider replies to the manifest or test logs.
 //
 // Stage 3b is retried at the verification-harness level only: up to three
 // Extract calls are made, stopping at the first reviewed candidate. This is
@@ -50,7 +48,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -93,18 +90,29 @@ type liCall struct {
 	ReplySHA256 string   `json:"reply_sha256,omitempty"`
 }
 
-// liSyntheticID matches a synthetic case identifier defensively, so a model
-// reply can never carry one into the manifest.
-var liSyntheticID = regexp.MustCompile(`SYN-[A-Za-z0-9-]+`)
-
-// liScrubReply removes credential and case-identifier material from a model
-// reply before it is stored. Replies are model output about public text and
-// belong only in the /tmp manifest; see the file header.
-func liScrubReply(text, key string) string {
-	if key != "" {
-		text = strings.ReplaceAll(text, key, "[redacted]")
+// Keep only protocol tokens. In particular, never preserve arbitrary
+// rejection text, reasoning blocks or a generated draft as a raw reply.
+func liReplyToken(text string) string {
+	switch text {
+	case "RELEVANT", "IRRELEVANT", "UNCERTAIN", "UNSUPPORTED", "VERIFIED",
+		"REJECT", "REJECT RELEVANCE", "REJECT CITATION", "REJECT DATE",
+		"REJECT THRESHOLD", "REJECT EXCEPTION", "REJECT BASELINE", "REJECT OTHER":
+		return text
 	}
-	return liSyntheticID.ReplaceAllString(text, "[redacted]")
+	return ""
+}
+
+func TestIrelandReceiptTokens(t *testing.T) {
+	for _, text := range []string{"REJECT DATE", "VERIFIED", "UNSUPPORTED"} {
+		if liReplyToken(text) != text {
+			t.Fatal("lost verdict token")
+		}
+	}
+	for _, text := range []string{"REJECT DATE extra", "VERIFIED\nSYN-IE-008", "untrusted", `{"version":"draft"}`} {
+		if liReplyToken(text) != "" {
+			t.Fatal("kept unrestricted model output")
+		}
+	}
 }
 
 // liExtractionAttempt records one agent.Client.Extract call at the harness
@@ -126,10 +134,7 @@ type liExtractionAttempt struct {
 func liReviewReply(calls []liCall) (string, string) {
 	for i := len(calls) - 1; i >= 0; i-- {
 		if calls[i].Stage == "review" {
-			if calls[i].Reply == "" {
-				return "", ""
-			}
-			return calls[i].Reply, documents.Digest([]byte(calls[i].Reply))
+			return calls[i].Reply, calls[i].ReplySHA256
 		}
 	}
 	return "", ""
@@ -234,9 +239,7 @@ func (r *liModelTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err := json.Unmarshal(raw, &got); err != nil {
 		got.Usage = nil
 	}
-	// Mirror the reply capture in internal/agent/live_test.go: concatenate
-	// the text of message outputs. The scrubbed reply is stored only in the
-	// manifest (per-call here, and as review_reply on the extraction attempt).
+	// Hash the message output only, excluding reasoning blocks.
 	var parsed struct {
 		Output []struct {
 			Type    string
@@ -253,7 +256,6 @@ func (r *liModelTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			}
 		}
 	}
-	reply = liScrubReply(reply, key)
 	replyDigest := ""
 	if reply != "" {
 		replyDigest = documents.Digest([]byte(reply))
@@ -262,7 +264,7 @@ func (r *liModelTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		Stage: stage, At: start.UTC().Format(time.RFC3339),
 		Seconds: time.Since(start).Seconds(), HTTP: res.StatusCode,
 		Model: got.Model, Response: documents.Digest([]byte(got.ID))[:12], Usage: got.Usage,
-		Reply: reply, ReplySHA256: replyDigest,
+		Reply: liReplyToken(reply), ReplySHA256: replyDigest,
 	})
 	return res, nil
 }
@@ -1030,8 +1032,8 @@ func TestLiveIreland(t *testing.T) {
 		if selectedAttempt == 0 {
 			var summary strings.Builder
 			for _, att := range attempts3b {
-				fmt.Fprintf(&summary, " attempt %d: status %q stage %q reason %q review_reply %q review_reply_sha256 %s candidate_policy_sha256 %s;",
-					att.Attempt, att.Status, att.Stage, att.Reason, att.ReviewReply, att.ReviewReplySHA256, att.CandidateSHA256)
+				fmt.Fprintf(&summary, " attempt %d: status %q stage %q reason %q review_reply_sha256 %s candidate_policy_sha256 %s;",
+					att.Attempt, att.Status, att.Stage, att.Reason, att.ReviewReplySHA256, att.CandidateSHA256)
 			}
 			t.Fatalf("live-ireland [extraction-live-html]: all %d attempts refused at extraction gate:%s", len(attempts3b), summary.String())
 		}
