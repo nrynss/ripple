@@ -161,6 +161,51 @@ again from the published dates and the assumptions above. To regenerate and chec
 go test ./testdata/cases/ireland
 ```
 
+## Scheme encoding (T9.4, #67)
+
+The registered bundle is in [`schemes/ireland/`](../schemes/ireland/scheme.json)
+(`id: ireland`, fields `date_of_birth`, `under_six_card` and `other_route`; the
+two booleans are required). Both versions are evaluated on 11 August 2023, the
+day the expansion took effect, so the baseline and the amendment are judged
+on the same day.
+
+- Baseline (`old-policy.json`, from 1 July 2015):
+  `any[lt(age_on_date, 6), eq(other_route, true)]`, both citing clause
+  `baseline` with the Act 2014 section 5 passage quoted above from
+  `evidence.json`.
+- Amendment (`new-policy.json`, from 11 August 2023): `any[` that baseline
+  tree verbatim, `lt(age_on_date, 8)]`, the last citing clause `expansion`
+  with the fragment "children aged under 8 in Ireland" from the pinned
+  Department of Health release text.
+
+`other_route` is a synthetic abstraction, not an evaluated rule: it records
+that free GP care is already established another way, for example through a
+medical card. The income and other tests behind those routes are not
+reconstructed, and no passage in this bundle purports to state them.
+`under_six_card` is likewise carried on the record but referenced by neither
+expression, so eligibility never depends on it.
+
+`follow_up` is not policy output. The policies answer only eligible,
+ineligible or unknown; whether a family must register, or has a card extended
+automatically, is the hand-labelled answer key's separate question. The
+1 July and 30 June cohorts therefore share eligibility verdicts while differing
+in follow-up. The scheme test counts `follow_up` (104 register, 16 extended,
+78 none, 2 unclear) from `answers.json` itself, not from the evaluator.
+
+That release also says its underlying count "excludes children who hold a
+medical card". Those children are the baseline `other_route` population, so
+the Irish adapter declares that phrase as an acknowledged exclusion: drafting
+allows it only in that same sentence, and any other exclusion still refuses.
+
+Evidence run offline on 13 December 2026: the 18-check suite in
+`tests.json` (digest pinned in the manifest) covers the fifth, sixth, seventh
+and eighth birthdays, the 1 July 2023 cut-over pair, missing dates of birth
+and `other_route` at and after the eighth birthday, with card true/false
+pairs at the sixth and eighth birthdays; an inclusive-bound mutant
+(`lte(age_on_date, 8)`) fails that suite; and the one `cmd/ripple-eval`
+binary passes both this scheme (11 August 2023) and PM-JAY (29 October 2024)
+in `tests/e2e`.
+
 ## Personal data
 
 The archive holds published legislation, an agreement and public service pages.

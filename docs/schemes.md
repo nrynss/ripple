@@ -4,8 +4,11 @@ Ripple reviews one amendment to one scheme at a time. The rule engine, the polic
 history and the approval steps are shared. Everything specific to a scheme is in
 its manifest, its data files and a small source adapter.
 
-[AB PM-JAY](../schemes/pmjay/scheme.json) is the only registered scheme. Choosing
-between schemes in one workspace is [planned](https://github.com/nrynss/ripple/issues/68).
+[AB PM-JAY](../schemes/pmjay/scheme.json) and
+[Ireland GP Visit Card (children)](../schemes/ireland/scheme.json) are the
+registered schemes. Choosing between schemes in one workspace is still
+[planned](https://github.com/nrynss/ripple/issues/68); a workspace serves one
+scheme at a time.
 
 ## Files
 
@@ -52,14 +55,17 @@ Loading fails if any part disagrees with the manifest, such as a changed test
 suite, a case that is not marked synthetic or a quotation missing from the evidence.
 The registry refuses a missing or duplicate ID.
 
-Live drafting supports one kind of amendment: it keeps an earlier rule of a single
-condition and adds age limits. Clause `baseline` cites the earlier rule and
-clause `expansion` cites the amendment. Other shapes need changes to
+Live drafting supports one kind of amendment: it keeps an earlier rule and
+adds age limits. The earlier rule may be a single predicate or a composite
+logical tree whose predicates all cite clause `baseline`; an amendment copies
+that tree verbatim and clause `expansion` cites the added age limits. A
+scheme adapter may also acknowledge an exclusion the release states about a
+population the earlier rule already covers, by declaring a phrase that must
+occur in the exclusion's own sentence; an exclusion in any other sentence
+still refuses drafting. Other shapes need changes to
 [the drafting checks](../internal/agent/extract.go). The official source
 reader handles Press Information Bureau releases and Irish Department of
-Health releases on gov.ie; the Irish scheme itself registers only once its
-manifest and reviewed rule bundle land (see
-[monitoring-ireland](monitoring-ireland.md)).
+Health releases on gov.ie (see [monitoring-ireland](monitoring-ireland.md)).
 
 ## What a run proves
 
