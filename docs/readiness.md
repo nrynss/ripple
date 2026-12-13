@@ -15,7 +15,7 @@ record was changed. The DNS row was updated later that day. This table records p
 | Sandcovery key limits | Accepted | The account owner chose to set no limits on the key. No card is on file, and the [runner](../internal/impact/runner.go) caps each run at two minutes and each sandbox at three. | None |
 | Sandcovery credit | Configured | The account owner confirmed that the grant is active and that no payment card is on file, so automatic top-up cannot charge. Ripple starts fresh sandboxes and never restores snapshots. | None |
 | Wellknown search | Configured | Anonymous search returned HTTP 200. | None |
-| Wellknown listing | Not started | Needs the public endpoint first. | [T8.10](https://github.com/nrynss/ripple/issues/57) |
+| Wellknown listing | Verified 13 December | [Ripple Policy Review](mcp.md#wellknown-listing) is discoverable, ownership verified, Bearer access required. | [External client](https://github.com/nrynss/ripple/issues/58) |
 | Translation | Verified 13 December | [Faceabot](translation.md) translated a public template without credentials. Case details were filled locally. | Review the Malayalam before approval. |
 | Reviewer sign-in | Configured | One reviewer stored. The value meets the service's rules. | None |
 | Assistant tokens | **Blocked** | One token stored. The container start script does not load it yet. | [T8.9](https://github.com/nrynss/ripple/issues/54): load it from a secret file. |
