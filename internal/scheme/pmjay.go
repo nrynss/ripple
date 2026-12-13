@@ -14,14 +14,17 @@ import (
 // PMJAY is the stable ID of India's AB PM-JAY senior expansion.
 const PMJAY = "pmjay"
 
-// Builtin registers the schemes compiled into this build. The Irish
-// scheme registers here once its T9.4 (#67) manifest and rule bundle land.
+// Builtin registers the schemes compiled into this build.
 func Builtin() (Registry, error) {
 	senior, err := Load(ripple.Replay, "schemes/pmjay/scheme.json", pmjay{})
 	if err != nil {
 		return Registry{}, err
 	}
-	return NewRegistry(senior)
+	irish, err := Load(ripple.Replay, "schemes/ireland/scheme.json", ireland{})
+	if err != nil {
+		return Registry{}, err
+	}
+	return NewRegistry(senior, irish)
 }
 
 type pmjay struct{}

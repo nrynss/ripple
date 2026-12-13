@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "ireland",
+  "version": "1",
+  "name": "Ireland GP Visit Card (children)",
+  "jurisdiction": "IE",
+  "fields": {
+    "date_of_birth": {"type": "date"},
+    "under_six_card": {"type": "boolean", "required": true},
+    "other_route": {"type": "boolean", "required": true}
+  },
+  "invariants": [
+    {"kind": "preserves_coverage", "given": {"other_route": true}, "seed": 20230811}
+  ],
+  "suite_sha256": "f4818ccfaa86de154cbd3fa67b08f0004607a3b0f8a3d4aecce45d1d0dfa3438",
+  "files": {
+    "baseline": "schemes/ireland/old-policy.json",
+    "tests": "schemes/ireland/tests.json",
+    "cases": "testdata/cases/ireland/cases.json",
+    "evidence": ["testdata/policy/ireland/evidence.json", "testdata/policy/ireland/doh-release-2023.txt"]
+  },
+  "outreach": {
+    "language": "en",
+    "locales": {
+      "en": "schemes/ireland/outreach.en.txt"
+    }
+  }
+}

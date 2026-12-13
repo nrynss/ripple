@@ -1,8 +1,8 @@
 package scheme
 
 import (
-	"errors"
 	"io/fs"
+	"time"
 
 	"github.com/nrynss/ripple/internal/agent"
 	"github.com/nrynss/ripple/internal/documents"
@@ -10,8 +10,7 @@ import (
 	"github.com/nrynss/ripple/internal/policy"
 )
 
-// Ireland is the stable ID for the Irish manifest arriving in T9.4 (#67).
-// The adapter is ready now; registration in Builtin waits for that bundle.
+// Ireland is the stable ID of the Irish GP Visit Card (children) scheme.
 const Ireland = "ireland"
 
 type ireland struct{}
@@ -33,6 +32,12 @@ func (ireland) Instructions(baseline policy.Policy, fields map[string]string) ag
 		Recorded: map[string]agent.Recorded{irishExcerptSHA256: {
 			Location: " — opening announcement, first body paragraph", Date: "2023-08-11",
 		}},
+		// The release counts children eligible under the earlier scheme
+		// while excluding "children who hold a medical card". Those
+		// children are the established other_route population the
+		// baseline already covers, so that one sentence is acknowledged;
+		// any other exclusion still refuses drafting.
+		AcknowledgedExclusions: []string{"hold a medical card"},
 	}
 }
 
@@ -44,7 +49,10 @@ func (ireland) Recording(files fs.FS) (Recording, error) {
 	if documents.Digest(source) != irishExcerptSHA256 {
 		return Recording{}, fs.ErrInvalid
 	}
-	// No reviewed Irish rule exists yet; monitor-level replay is covered
-	// by monitor.IrishReplay tests until #67 supplies the bundle.
-	return Recording{}, errors.New("scheme ireland: the reviewed Irish rule is pending T9.4 (#67)")
+	rule, err := fs.ReadFile(files, "schemes/ireland/new-policy.json")
+	if err != nil {
+		return Recording{}, err
+	}
+	clock := func() time.Time { return time.Date(2023, 8, 12, 0, 0, 0, 0, time.UTC) }
+	return Recording{Source: source, Rule: rule, Transport: monitor.IrishReplay(source, clock), Clock: clock}, nil
 }
