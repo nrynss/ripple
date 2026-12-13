@@ -30,8 +30,11 @@ const (
 type Instructions struct {
 	Programme string // the name used in the drafting prompt
 	Topic     string // completes "Is this about ...?"
-	Fields    map[string]string
-	Baseline  policy.Policy
+	// Scope describes the eligibility question and assumptions in trusted
+	// adapter code. Never derive it from a release, a draft or case data.
+	Scope    string
+	Fields   map[string]string
+	Baseline policy.Policy
 	// Recorded sources that do not state their own effective date, by digest.
 	Recorded map[string]Recorded
 	// Source is the monitor source these instructions were built for, by
@@ -61,7 +64,46 @@ Use exactly this shape, with no other keys:
 Copy fields and baseline unchanged. Copy source_sha256 and location into expansion. The passage is an exact, continuous quotation from text that states every number used.
 The only field for expansion criteria is age_on_date, a whole number of years. Each criterion is {"op":"gte","field":"age_on_date","value":0,"clause_id":"expansion"} with the correct value and op eq, lt, lte, gt or gte. Combine several with {"op":"all","children":[...]} or any.
 Answer UNSUPPORTED if the rule needs any other fact, condition or exception, if the text states a start date other than the supplied one, or if evidence or the effective date is missing. Do not invent qualifications, exceptions or dates.
-Use a supplied confirmed_date or demonstration_date as the effective date.`
+Use a supplied confirmed_date or demonstration_date as the effective date.` + i.scope()
+}
+
+func (i Instructions) scope() string {
+	if i.Scope == "" {
+		return ""
+	}
+	return "\nScope of the amendment: " + i.Scope + "\nDerive the new threshold and effective date independently from the supplied evidence. Check the whole text for conflicting dates or restrictions on this expansion."
+}
+
+func (i Instructions) review() string {
+	if i.Scope == "" {
+		return review // Preserve the original live-tested prompt for unscoped schemes.
+	}
+	earlier, _ := json.Marshal(i.Baseline.Expression)
+	return safety + `Independently check the draft against the public passage. Verify relevance, exact citations, effective date (use confirmed_date or demonstration_date if supplied, but reject if the text states another start date for this expansion), every threshold, all exceptions and preservation of prior coverage.` + i.scope() + `
+The original expression is ` + string(earlier) + `. Verify it is preserved as the first alternative with unchanged baseline evidence. Check the expansion quotation is an exact continuous substring of text supporting its age comparison. Verify the expansion source_sha256 and location match the supplied values. Reject missing or ambiguous support.
+Respond only VERIFIED if fully supported. Otherwise return exactly one of REJECT RELEVANCE, REJECT CITATION, REJECT DATE, REJECT THRESHOLD, REJECT EXCEPTION, REJECT BASELINE, REJECT OTHER.`
+}
+
+// Map only complete, recognized responses to fixed local diagnostics.
+// Never propagate provider text to stored results or the workspace.
+func reviewReason(verdict string) string {
+	const refusal = "independent review did not verify draft"
+	switch verdict {
+	case "REJECT RELEVANCE":
+		return refusal + " (relevance)"
+	case "REJECT CITATION":
+		return refusal + " (citation)"
+	case "REJECT DATE":
+		return refusal + " (effective date)"
+	case "REJECT THRESHOLD":
+		return refusal + " (threshold)"
+	case "REJECT EXCEPTION":
+		return refusal + " (exception)"
+	case "REJECT BASELINE":
+		return refusal + " (prior coverage)"
+	default:
+		return refusal
+	}
 }
 
 // baselineLeaves counts the predicates in e and reports whether every one
@@ -334,13 +376,13 @@ func (c Client) draft(ctx context.Context, in publicInput) Result {
 	}
 	in.Draft = r.Candidate
 	r.Stage = "review"
-	verdict, err := c.ask(ctx, session, review, in)
+	verdict, err := c.ask(ctx, session, c.Instructions.review(), in)
 	if err != nil {
 		r.Reason = err.Error()
 		return r
 	}
 	if verdict != "VERIFIED" {
-		r.Reason = "independent review did not verify draft"
+		r.Reason = reviewReason(verdict)
 		return r
 	}
 	r.Status = Reviewed

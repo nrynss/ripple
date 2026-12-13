@@ -95,6 +95,10 @@ func TestExtraction(t *testing.T) {
 		{"success", Reviewed, true, []string{"RELEVANT", valid, "VERIFIED"}},
 		{"irrelevant", Irrelevant, false, []string{"IRRELEVANT"}},
 		{"review rejection", NeedsReview, true, []string{"RELEVANT", valid, "REJECT"}},
+		{"scoped success", Reviewed, true, []string{"RELEVANT", valid, "VERIFIED"}},
+		{"scoped rejection", NeedsReview, true, []string{"RELEVANT", valid, "REJECT DATE"}},
+		{"scoped unsolicited detail", NeedsReview, true, []string{"RELEVANT", valid, "REJECT DATE canary-secret"}},
+		{"scoped ambiguous", NeedsReview, true, []string{"RELEVANT", valid, "VERIFIED\nREJECT"}},
 		{"review refusal", NeedsReview, true, []string{"RELEVANT", valid, "refusal"}},
 		{"review quota", NeedsReview, true, []string{"RELEVANT", valid, "quota"}},
 		{"bad classification", NeedsReview, false, []string{"probably"}},
@@ -111,6 +115,10 @@ func TestExtraction(t *testing.T) {
 		{"oversized", NeedsReview, false, []string{"oversized"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			c := c
+			if strings.HasPrefix(tc.name, "scoped ") {
+				c.Instructions.Scope = "Synthetic population already resident in this jurisdiction."
+			}
 			var session string
 			calls := 0
 			c.Transport = transport(func(r *http.Request) (*http.Response, error) {
@@ -152,7 +160,7 @@ func TestExtraction(t *testing.T) {
 						t.Fatalf("unexpected input %q", k)
 					}
 				}
-				if calls == 0 && q.Instructions != c.Instructions.classify() || calls > 0 && q.Instructions != c.Instructions.generate() && q.Instructions != review || (q.Instructions == review) != (in["draft"] != nil) {
+				if calls == 0 && q.Instructions != c.Instructions.classify() || calls > 0 && q.Instructions != c.Instructions.generate() && q.Instructions != c.Instructions.review() || (q.Instructions == c.Instructions.review()) != (in["draft"] != nil) {
 					t.Fatal("invalid stage")
 				}
 				reply := tc.replies[calls]
@@ -179,10 +187,39 @@ func TestExtraction(t *testing.T) {
 				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})
 			got := c.Extract(t.Context(), m, digest, "")
+			if tc.name == "scoped rejection" && got.Reason != "independent review did not verify draft (effective date)" {
+				t.Fatalf("lost bounded reason: %q", got.Reason)
+			}
 			if got.Status != tc.status || (got.Candidate != nil) != tc.draft || calls != len(tc.replies) || strings.Contains(got.Reason, "canary-secret") || got.Status == NeedsReview && got.Reason == "" {
 				t.Fatalf("got %+v calls %d", got, calls)
 			}
 		})
+	}
+}
+
+func TestScopedReview(t *testing.T) {
+	i := senior(t)
+	i.Scope = "Eligibility only."
+	earlier, err := json.Marshal(i.Baseline.Expression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range []string{i.generate(), i.review()} {
+		if !strings.Contains(prompt, i.Scope) || !strings.Contains(prompt, string(earlier)) || !strings.Contains(prompt, safety) {
+			t.Fatal("missing trusted scope, original expression or safety instruction")
+		}
+	}
+	const refusal = "independent review did not verify draft"
+	for verdict, suffix := range map[string]string{
+		"REJECT RELEVANCE": " (relevance)", "REJECT CITATION": " (citation)",
+		"REJECT DATE": " (effective date)", "REJECT THRESHOLD": " (threshold)",
+		"REJECT EXCEPTION": " (exception)", "REJECT BASELINE": " (prior coverage)",
+		"REJECT OTHER": "", "REJECT": "", "REJECT DATE\ncanary-secret": "",
+		"REJECT unexpected": "", "REJECT BASELINE " + strings.Repeat("x", 4096): "",
+	} {
+		if got := reviewReason(verdict); got != refusal+suffix {
+			t.Errorf("unexpected diagnostic %q", got)
+		}
 	}
 }
 
@@ -192,7 +229,7 @@ func TestPromptsMatchLiveEvidence(t *testing.T) {
 	for prompt, want := range map[string]string{
 		i.classify(): "5d063cd904d835658014535d1fe5e0f00eaab050548c4a49b5d18226803189ca",
 		i.generate(): "bab70570106d6df65cb19f3da00e3339cf62f83d2466be1f3862277e263ab78b",
-		review:       "a011277d21b1382faab9d561b813caa8a0a94441f5bd2a54f56139abf88528ce",
+		i.review():   "a011277d21b1382faab9d561b813caa8a0a94441f5bd2a54f56139abf88528ce",
 	} {
 		if documents.Digest([]byte(prompt)) != want {
 			t.Errorf("prompt changed: %s", prompt)

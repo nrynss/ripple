@@ -200,9 +200,12 @@ func (ireland) Instructions(baseline policy.Policy, fields map[string]string) ag
 	return agent.Instructions{
 		Programme: "Irish GP Visit Card",
 		Topic:     "expanding free GP visit cards for children in Ireland",
-		Fields:    fields,
-		Baseline:  baseline,
-		Source:    monitor.Irish,
+		// See docs/sources-ireland.md for the synthetic population and
+		// the separate registration question. Supply no amendment answer.
+		Scope:    `Assess age-based eligibility for free GP care for children already ordinarily resident in Ireland. age_on_date is completed years. other_route is established coverage through a medical card or another route, preserved independently of age. Distinguish a statistical count excluding existing beneficiaries from any exclusion from entitlement. under_six_card records prior registration. Registration steps, automatic extensions and their dates concern follow-up, not the age test. A separate income-based expansion has its own dates and is outside this amendment. Reject any additional eligibility condition for this age-based expansion that the rule cannot express.`,
+		Fields:   fields,
+		Baseline: baseline,
+		Source:   monitor.Irish,
 		Recorded: map[string]agent.Recorded{irishExcerptSHA256: {
 			Location: " — opening announcement, first body paragraph", Date: "2023-08-11",
 			// This count omits children the baseline covers via other_route.

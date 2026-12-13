@@ -69,7 +69,7 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 			r.t.Fatal("prompt holds private data")
 		}
 	}
-	stage := map[string]string{r.i.classify(): "classification", r.i.generate(): "extraction", review: "review"}[q.Instructions]
+	stage := map[string]string{r.i.classify(): "classification", r.i.generate(): "extraction", r.i.review(): "review"}[q.Instructions]
 	if stage == "" {
 		r.t.Fatal("unknown prompt")
 	}
@@ -237,7 +237,7 @@ func TestLive(t *testing.T) {
 		}
 		change(&p)
 		in.Draft = &p
-		verdict, err := c.ask(t.Context(), "ses_live_review", review, in)
+		verdict, err := c.ask(t.Context(), "ses_live_review", c.Instructions.review(), in)
 		r := Result{Status: verdict, Stage: "review"}
 		if err != nil {
 			r.Reason = err.Error()
