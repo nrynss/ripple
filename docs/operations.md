@@ -158,7 +158,7 @@ recorded release digest before upload. It is not a signature.
 ```sh
 stage=$(mktemp -d)
 docker buildx build --platform=linux/amd64 --target artifact --output "type=local,dest=$stage" .
-cp testdata/rules/old-policy.json testdata/rules/new-policy.json \
+cp schemes/pmjay/scheme.json testdata/rules/old-policy.json testdata/rules/new-policy.json \
    testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage/"
 (cd "$stage" && sha256sum -c ripple-eval.sha256 && ./ripple-eval run &&
   jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json)
@@ -168,7 +168,7 @@ cp testdata/rules/old-policy.json testdata/rules/new-policy.json \
 
 Use only an approved immutable image digest. The [Compose definition](../deploy/compose.yaml)
 expects an existing Traefik Docker network, a `websecure` entrypoint, DNS and a
-valid certificate for the selected hostname. No host port is published.
+working `letsencrypt` certificate resolver. No host port is published.
 Restrict access to the Docker network and daemon. The health endpoint is public
 and contains no tenant data. The router checks `/health` every 15 seconds with a
 3-second timeout. Preserve HTTP Basic authorization and unbuffered SSE through
@@ -180,17 +180,20 @@ the proxy. Never send reviewer credentials over plain HTTP.
    Use one replica and one volume per tenant. Never reuse the same volume with another tenant.
 2. Provision a JSON object mapping individual reviewer IDs to unique random
    passwords of at least 16 bytes in a secret file outside the checkout.
-   Set `RIPPLE_REVIEWERS_FILE` to its absolute path. Grant read access only
+   Set `RIPPLE_REVIEWERS_FILE` to its absolute path. Set `RIPPLE_MCP_TOKENS_FILE`
+   to the path of a separate [assistant token map](mcp.md#configure-a-client).
+   Use `{}` for no assistant access. Grant read access only
    to the operator and container UID 10001, for example owner 10001 and
    mode 0400 on rootful Docker. File-backed Compose secrets preserve the host
    file's ownership. Adjust for user namespaces. Keep credentials out of build
    arguments, labels, logs and browser assets. Recreate after rotation.
-3. Validate the resolved configuration, then launch on the approved host.
+3. Preload the reviewed image on the approved host. Check its full image ID
+   against the release record. Validate the resolved configuration and launch.
    Use a stable project name for all subsequent operations.
 
 ```sh
 docker compose -p ripple -f deploy/compose.yaml config -q
-docker compose -p ripple -f deploy/compose.yaml up -d
+docker compose -p ripple -f deploy/compose.yaml up -d --pull never
 curl --fail --silent --show-error "https://$RIPPLE_HOST/health"
 ```
 
@@ -199,6 +202,43 @@ listing, run a preview and check 50 newly eligible, 149 unchanged, one unclear
 and zero losing eligibility. Verify the replay indicator and the same run ID
 after a controlled restart. Health alone does not verify authentication or
 data access. Without tenant configuration the image exposes only health.
+
+Verify the container's `.Image` matches the same ID after startup. Check the certificate directly at the origin with TLS
+SNI as well as through public DNS. A proxy can present a valid edge certificate
+while the origin still serves a default certificate.
+
+### Promote a verified live release
+
+Keep replay on the base file alone. The [live overlay](../deploy/live.yaml)
+changes the mount at `/data` from `state` to `live_state`. The entrypoint
+rejects a mode that disagrees with the selected files. Use the same project
+name and the same pair of files for every live operation, including backups.
+
+1. Confirm [provider permissions and limits](#provider-boundaries), then
+   verify the exact image, evaluator and all five inputs on an isolated
+   workspace with public evidence and synthetic cases. Check scheduled PIB
+   retrieval, extraction, sandbox output, cleanup and restart. Record each
+   result, including any unavailable integrations. The live service starts
+   polling PIB immediately. Never run a second public router during staging.
+2. Record the current release, drain traffic and [back up](#backup-restore-and-rollback)
+   replay. Retain the replay environment file and image. Prepare a separate
+   live environment with `RIPPLE_MODE=live`, the verified `RIPPLE_IMAGE`, and
+   `OPENCODE_API_KEY_FILE` and `SANDCOVERY_API_KEY_FILE` pointing to separate
+   protected files, one raw key each. Follow the reviewer file permissions
+   above. Only paths belong in the environment file.
+3. Export the live settings and replace the stopped instance.
+
+```sh
+docker compose -p ripple -f deploy/compose.yaml -f deploy/live.yaml config -q
+docker compose -p ripple -f deploy/compose.yaml -f deploy/live.yaml up -d --pull never --force-recreate
+```
+
+4. Verify public health, anonymous denial, reviewer access, live mode,
+   capabilities, event streaming and persistence after restart. Check other
+   services and confirm sandbox cleanup. If validation fails, stop the live
+   instance using both files. Preserve its volume. Restore the recorded
+   replay settings and image, then recreate with only the base file and
+   recheck the saved replay run. Never use `down -v` for a mode switch.
 
 ## Backup, restore and rollback
 
@@ -244,9 +284,9 @@ reconcile decisions created after the snapshot before resuming work.
 Store and load credentials as described in [Credentials](credentials.md).
 Check the [readiness report](readiness.md) before any live call.
 
-Keep this deployment in replay. Live probes require separate account approval,
-provider eligibility, quota and cost checks. Do not add live keys to this
-Compose file. The [runner](../internal/impact/runner.go) bounds execution to
+Keep the deployment in replay until live probes pass. Live probes require
+separate account approval, provider eligibility, quota and cost checks.
+The [runner](../internal/impact/runner.go) bounds execution to
 two minutes, sandbox lifetime to three minutes, cleanup to 20 seconds, each
 input and artifact to 8 MiB and output to 64 KiB. It refuses a new run while an
 [earlier sandbox is unaccounted for](#when-a-sandbox-is-unaccounted-for). Never
