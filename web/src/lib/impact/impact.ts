@@ -1,6 +1,7 @@
 import policy from '../../../../testdata/rules/new-policy.json'
 import { groups, type Answer, type Group } from '../../fixtures'
 import { review } from '../review/review'
+import { withScheme } from '../workspace'
 
 export type Row = { id: string, decision_id?: string, group: Group, held: boolean }
 export type Summary = { run_id: string, active: boolean, cases: Row[], counts: Record<Group, number> }
@@ -13,7 +14,7 @@ export type Detail = Row & {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const response = await fetch(path, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
+  const response = await fetch(withScheme(path), { signal: AbortSignal.timeout(10000), cache: 'no-store' })
   if (!response.ok) throw new Error('Unavailable')
   return response.json()
 }
@@ -36,12 +37,12 @@ export async function summary(answers: Answer[]): Promise<Summary | null> {
 }
 
 export function caseURL(run: string, id: string) {
-  return '/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id)
+  return withScheme('/api/runs/' + encodeURIComponent(run) + '/cases/' + encodeURIComponent(id))
 }
 
-export function age(dob: string) {
-  // Historical replay uses one fixed civil date, independent of browser timezone.
-  return 2024 - Number(dob.slice(0, 4)) - Number(dob.slice(5) > '10-29')
+export function age(dob: string, evaluationDate = '2024-10-29') {
+  // Each replay fixes its own civil evaluation date, independent of timezone.
+  return Number(evaluationDate.slice(0, 4)) - Number(dob.slice(0, 4)) - Number(dob.slice(5) > evaluationDate.slice(5))
 }
 
 export async function detail(run: string, row: Row, answers: Answer[]): Promise<Detail> {
@@ -50,7 +51,8 @@ export async function detail(run: string, row: Row, answers: Answer[]): Promise<
     if (d.id !== row.id || d.run_id !== run || d.group !== row.group) throw new Error('Mismatched case')
     return d
   }
-  // Standalone Vite fixture shows the hand-labelled key and public passages.
+  // Standalone Vite fixture (PM-JAY only) shows the hand-labelled key and
+  // public passages. A server run above always takes the server detail path.
   const { default: cases } = await import('../../../../testdata/cases/cases.json')
   const answer = answers.find(a => a.id === row.id)
   const data = cases.find(a => a.id === row.id)

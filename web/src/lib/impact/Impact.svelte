@@ -3,8 +3,10 @@
   import { groups, type Group, type Answer } from '../../fixtures'
   import { age, caseURL, detail, keys, summary, type Detail, type Row } from './impact'
   import { post, sourceURL, type Mode } from '../review/review'
+  import { formatDate } from '../workspace'
 
-  let { answers, mode = 'replay' }: { answers: Answer[], mode?: Mode } = $props()
+  let { answers, mode = 'replay', schemeId, evaluationDate = '2024-10-29' }: { answers: Answer[], mode?: Mode, schemeId?: string, evaluationDate?: string } = $props()
+  const title = $derived(schemeId === 'ireland' ? 'Irish GP Visit Card (children)' : 'AB PM-JAY')
   const load = () => summary(answers)
   let request = $state(load())
   let filter = $state<Group | ''>('')
@@ -57,7 +59,7 @@
     </section>
   {:else}
     <section>
-      <div class="row"><h2>AB PM-JAY</h2><span class="status">{view.active ? 'Approved' : view.run_id ? 'Verified preview' : 'Expected outcomes'}</span></div>
+      <div class="row"><h2>{title}</h2><span class="status">{view.active ? 'Approved' : view.run_id ? 'Verified preview' : 'Expected outcomes'}</span></div>
       <p>{view.cases.length} synthetic households{view.active ? ' · ' + view.cases.filter(c => c.held).length + ' on hold' : ''}</p>
       <div class="bar" aria-hidden="true">
         {#each keys as key}<span class={key} style:flex-grow={view.counts[key]}></span>{/each}
@@ -103,7 +105,7 @@
       {#await pending}
         <p role="status">Loading case…</p>
       {:then d}
-        <p>{groups[d.group]} · {d.date_of_birth ? 'Age ' + age(d.date_of_birth) + ' on 29 Oct 2024' : 'Date of birth missing'}</p>
+        <p>{groups[d.group]} · {d.date_of_birth ? 'Age ' + age(d.date_of_birth, evaluationDate) + ' on ' + formatDate(evaluationDate) : 'Date of birth missing'}</p>
         {#if d.previous_verdict}<p>Previous decision · {d.previous_verdict}</p>{/if}
         {#each [{ name: 'Earlier rule', result: d.old, refs: d.old_evidence }, { name: 'Expansion', result: d.new, refs: d.new_evidence }] as phase}
           <h3>{phase.name} · {phase.result.verdict}</h3>
@@ -113,7 +115,8 @@
               <strong>{id === 'baseline' ? 'Prior coverage' : 'Age threshold'}</strong> · {phase.result.matched.includes(id) ? 'Matched' : phase.result.failed.includes(id) ? 'Not matched' : 'Unknown'}
               <p>{citation.passage}</p>
               {#if id === 'expansion'}
-                <a href={sourceURL(mode, citation.location)} rel="noreferrer" target="_blank">PIB{mode === 'replay' ? ' · Background, paragraph 1' : ' release'} ↗</a>
+                {@const href = sourceURL(mode, citation.location)}
+                <a {href} rel="noreferrer" target="_blank">{href?.includes('gov.ie') ? 'Department of Health release' : 'PIB' + (mode === 'replay' ? ' · Background, paragraph 1' : ' release')} ↗</a>
               {:else}
                 <small>Synthetic assumption</small>
               {/if}

@@ -8,7 +8,8 @@
     run_id: string, case_id: string, decision_id: string, source: string, language: string,
     english: string, text: string, digest: string, approved_by?: string, approved_at?: string
   }
-  const { answers, mode = 'replay' }: { answers: Answer[], mode?: Mode } = $props()
+  const { answers, mode = 'replay', schemeId }: { answers: Answer[], mode?: Mode, schemeId?: string } = $props()
+  const title = $derived(schemeId === 'ireland' ? 'Irish GP Visit Card (children)' : 'AB PM-JAY')
   let request = $derived(summary(answers))
   let selected = $state('')
   let draft = $state<Draft>()
@@ -27,7 +28,7 @@
         mode === 'live' && !approve ? 55000 : undefined)
       const replayTool = next.source === 'demo/translate'
       if (next.run_id !== run || next.case_id !== row.id || next.decision_id !== row.decision_id ||
-          !next.digest || next.language !== 'ml' || !next.source ||
+          !next.digest || (next.language !== 'ml' && next.language !== 'en') || !next.source ||
           (next.text && (next.source === 'manual_translation' || replayTool !== (mode === 'replay'))) ||
           (approve && (next.digest !== approve.digest || !next.approved_by || !next.approved_at))) {
         throw new Error('Invalid draft')
@@ -42,7 +43,7 @@
 </script>
 
 <section>
-  <div class="label"><span class="status">Draft only</span>AB PM-JAY</div>
+  <div class="label"><span class="status">Draft only</span>{title}</div>
   <h2>Senior coverage notice</h2>
   <p>Review a draft for a newly eligible household after clearing its hold. Ripple never sends messages.</p>
   {#await request}

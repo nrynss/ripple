@@ -55,7 +55,7 @@
     <h2 id="source">Official releases</h2>
     <button class="action" disabled={busy} onclick={refresh}>{busy ? 'Checking…' : 'Check now'}</button>
   </div>
-  <p>Press Information Bureau · Live</p>
+  <p>Official source · Live</p>
   {#if failed}<p role="alert">Could not load the source status.</p>{/if}
   {#if data}
     <p role="status">
@@ -71,7 +71,7 @@
   {#if data?.documents.length}
     {#if data.documents.some(d => d.status === 'pending')}
       <p>Verification sends only the public release URL to a retrieval tool found through Wellknown.
-        The archived PIB text remains the source for review.</p>
+        The archived official text remains the source for review.</p>
     {/if}
     <ul>
       {#each data.documents as d (d.id + '/' + d.sha256)}

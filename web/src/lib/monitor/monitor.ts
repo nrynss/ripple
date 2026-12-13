@@ -1,3 +1,5 @@
+import { withScheme } from '../workspace'
+
 export type Source = {
   mode: string
   every_seconds: number
@@ -17,13 +19,13 @@ async function read(res: Response): Promise<Source> {
 }
 
 export async function source() {
-  return read(await fetch('/api/monitor', { signal: AbortSignal.timeout(10000), cache: 'no-store' }))
+  return read(await fetch(withScheme('/api/monitor'), { signal: AbortSignal.timeout(10000), cache: 'no-store' }))
 }
 
 // Returns null if it is too soon for another check. The server stops a
 // check after a minute, so wait slightly longer for its answer.
 export async function check() {
-  const res = await fetch('/api/monitor', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(75000) })
+  const res = await fetch(withScheme('/api/monitor'), { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(75000) })
   return res.status === 429 ? null : read(res)
 }
 
@@ -51,8 +53,8 @@ export function outcome(s: Source) {
 export type Release = Source['documents'][number]
 
 export async function verify(d: Release) {
-  if (!/^[0-9]{1,12}$/.test(d.id) || !/^[0-9a-f]{64}$/.test(d.sha256)) throw new Error('Invalid release')
-  const res = await fetch('/api/monitor/' + d.id + '/' + d.sha256 + '/verify', {
+  if (!d.id || !/^[0-9a-f]{64}$/.test(d.sha256)) throw new Error('Invalid release')
+  const res = await fetch(withScheme('/api/monitor/' + encodeURIComponent(d.id) + '/' + d.sha256 + '/verify'), {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, signal: AbortSignal.timeout(55000),
   })
   if (res.status === 429) return 'One verification per minute. Please try later.'

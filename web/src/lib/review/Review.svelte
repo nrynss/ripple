@@ -21,6 +21,13 @@
   $effect(() => {
     if (current && !resolved) return watch(current, mode, s => snapshot = s, c => connection = c)
   })
+  const titles: Record<string, string> = {
+    pmjay: 'AB PM-JAY · Senior coverage',
+    ireland: 'Irish GP Visit Card (children)',
+  }
+  const source = $derived(sourceURL(mode, c.new_policy.evidence.expansion?.location ?? ''))
+  const sourceLabel = $derived(source?.includes('gov.ie') ? 'Department of Health release'
+    : source ? 'PIB release' + (mode === 'replay' ? ' · Background, paragraph 1' : '') : 'Official release')
 
   async function run() {
     pending = true
@@ -48,7 +55,7 @@
 
 <section>
   <div class="row">
-    <h2>AB PM-JAY · Senior coverage</h2>
+    <h2>{titles[c.scheme ?? ''] ?? 'Amendment under review'}</h2>
     <span class="status">{resolved ? 'Approved' : 'Needs review'}</span>
   </div>
   <p>Effective {c.new_policy.effective_from}{mode === 'replay' ? ' in this replay' : ''}.
@@ -81,7 +88,7 @@
     <p role="alert">Approval blocked. A required clause or its source is unavailable.</p>
   {:else}
     <blockquote>“{c.new_policy.evidence.expansion.passage}”</blockquote>
-    <a href={sourceURL(mode, c.new_policy.evidence.expansion.location)} target="_blank" rel="noreferrer">PIB release{mode === 'replay' ? ' · Background, paragraph 1' : ''} <ArrowUpRight size={17}/></a>
+    <a href={source} target="_blank" rel="noreferrer">{sourceLabel} <ArrowUpRight size={17}/></a>
   {/if}
 </section>
 <section>
