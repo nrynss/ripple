@@ -156,3 +156,36 @@ test('the selector stays hidden without a schemes list', async ({ page }) => {
   await expect(page.locator('.feature')).toBeVisible()
   await expect(page.getByLabel('Scheme')).toHaveCount(0)
 })
+
+test('a persisted Irish workspace pins the first review and retries its own cases without a URL hint', async ({ page }) => {
+  const pins: (string | null)[] = []
+  await page.route('**/api/workspace*', r => r.fulfill({ json: workspaceFor('ireland') }))
+  await page.route('**/api/review*', r => {
+    pins.push(new URL(r.request().url()).searchParams.get('scheme'))
+    return r.fulfill({ json: reviewFor('ireland') })
+  })
+  await page.goto('/#inbox')
+  await expect(page.locator('dl dd')).toHaveText(['98', '100', '2', '0'])
+  await expect.poll(() => pins[0]).toBe('ireland')
+  await page.route(/answers.*json/, r => r.fulfill({ status: 503 }), { times: 1 })
+  await page.reload()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.locator('dl dd')).toHaveText(['98', '100', '2', '0'])
+})
+
+test('a pending or failed deep link keeps the confirmed workspace counts', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/workspace*', r => r.fulfill({ json: workspaceFor('pmjay') }))
+  await page.route('**/api/review*', r => r.fulfill({ json: reviewFor('pmjay') }))
+  await page.route('**/api/scheme', async r => {
+    await pending
+    await r.fulfill({ status: 503 })
+  })
+  await page.goto('/?scheme=ireland#inbox')
+  await expect(page.locator('dl dd')).toHaveText(['50', '149', '1', '0'])
+  release()
+  await expect(page.getByRole('alert')).toContainText('Scheme switch failed')
+  await expect(page.getByLabel('Scheme')).toHaveValue('pmjay')
+  await expect(page.locator('dl dd')).toHaveText(['50', '149', '1', '0'])
+})

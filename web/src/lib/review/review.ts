@@ -1,5 +1,5 @@
 import { createEventStream } from '@nrynss/chaaya/core'
-import { withScheme } from '../workspace'
+import { currentScheme, withScheme } from '../workspace'
 import oldPolicy from '../../../../testdata/rules/old-policy.json'
 import newPolicy from '../../../../testdata/rules/new-policy.json'
 
@@ -48,10 +48,11 @@ export function sourceURL(mode: Mode, location: string) {
   }
 }
 
-export async function review(): Promise<Review> {
-  const res = await fetch(withScheme('/api/review'), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) })
+export async function review(scheme = currentScheme()): Promise<Review> {
+  const url = scheme ? '/api/review?scheme=' + encodeURIComponent(scheme) : '/api/review'
+  const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) })
   // Vite serves the standalone, read-only example without a Go API.
-  if (res.status === 404) return {
+  if (!scheme && res.status === 404) return {
     status: 'fixture', reviewer: '', latest: '',
     candidate: {
       old_policy: oldPolicy, new_policy: newPolicy, base_commit: '', candidate_commit: '', branch: '',
@@ -60,6 +61,7 @@ export async function review(): Promise<Review> {
   }
   if (!res.ok) throw new Error('Review unavailable')
   const data = await res.json()
+  if (scheme && data.candidate?.scheme !== scheme) throw new Error('Mismatched review')
   if (data.status === 'none') throw new Error('No amendment')
   return data
 }

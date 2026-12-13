@@ -31,15 +31,16 @@
   ]
   const current = () => routes.find(r => '#' + r.id === location.hash) ?? routes[0]
   let route = $state(current())
-  // Loading is independent of the cases request and can finish first.
+  let mode = $state(workspace())
+  // A deep link requests a switch. Only the confirmed workspace determines
+  // which review and expected outcomes to load, including on retry.
   function loadReview() {
-    const request = review()
+    const request = mode.then(w => review(w.scheme))
     request.catch(() => {}) // the await blocks below render the error
     return request
   }
-  let mode = $state(workspace())
-  let amendment = $state(loadReview())
-  let request = $state(loadAnswers(urlScheme() || undefined))
+  let amendment = $derived(loadReview())
+  let request = $derived(mode.then(w => loadAnswers(w.scheme)))
   // A switch invalidates loads already in flight for the previous scheme.
   let schemeSeq = 0
   // A failed switch leaves the active scheme (and this selector's old value)
@@ -54,8 +55,6 @@
       if (token !== schemeSeq) return
       switchError = ''
       mode = Promise.resolve(w)
-      amendment = loadReview()
-      request = loadAnswers(w.scheme ?? id)
       replaceSearch(w.scheme ?? id)
     } catch {
       if (token !== schemeSeq) return
@@ -71,10 +70,7 @@
       const wanted = urlScheme()
       if (!wanted || wanted === w.scheme) return
       if (w.schemes.some(s => s.id === wanted)) await switchTo(wanted)
-      else {
-        replaceSearch(w.scheme ?? '')
-        request = loadAnswers(w.scheme)
-      }
+      else replaceSearch(w.scheme ?? '')
     } catch {}
   })
   let heading: HTMLHeadingElement
@@ -91,8 +87,6 @@
       switchError = ''
       if (JSON.stringify(now) === JSON.stringify(before)) return
       mode = next
-      amendment = loadReview()
-      if (now.scheme) request = loadAnswers(now.scheme)
     } catch {}
   }
   function navigate() {
@@ -233,7 +227,7 @@
   {:catch}
     <section>
       <p role="alert">Could not load the synthetic cases.</p>
-      <button class="action" onclick={() => request = loadAnswers()}>Try again</button>
+      <button class="action" onclick={() => request = loadAnswers(w.scheme)}>Try again</button>
     </section>
   {/await}
   {/if}
