@@ -2,8 +2,8 @@
 
 Verified on 13 December 2026 for [#60](https://github.com/nrynss/ripple/issues/60).
 The [local drill](../deploy/drill.py) exercises interruption, backup and
-isolated restore against a locally built image. The hosted drill then
-exercised restart, backup and isolated restore against the live replay at
+isolated restore against a locally built image. The hosted drill
+exercised restart, backup and isolated restore against the public replay at
 the [hosted workspace](hosting.md), following
 [operations](operations.md#backup-restore-and-rollback).
 
@@ -123,10 +123,43 @@ there is no `case_impacts` table because no approval has been applied.
 Preservation is therefore proven by unchanged counts, unchanged API
 hashes, and byte-identical restore, not by non-zero decision counts.
 
+## Private Hetzner staging check
+
+From 14:21:03 to 14:21:18 UTC on 13 December 2026, a separate candidate
+built from `62cbcea` ran on the host with a fresh volume. The public
+replay stayed on the #54 image, which predates the Faceabot translation
+adapter exercised in [#59](live-workflow.md). The untagged candidate
+matched the local drill image. The service and evaluator hashes matched
+on the workstation and on Hetzner.
+
+| Artifact | SHA-256 |
+|---|---|
+| Candidate image | `708d6d9a5fd4996d922c46e375181a1e64804809d80211e40a24f0ec3386838c` |
+| Service | `f9651808a7369c6a63a9a3806c1c60c64ebd89812c8ca309e090e8258a206139` |
+| Evaluator | `2f2c82f56613b6b07097690521b995e94f715ca07ec815d039ddbe9e83474605` |
+
+The service binary contained `subq-savant`, `NewSandcoveryProvider`,
+`VerifyRelease`, `faceabot-translate` and `TranslateTemplate`. The candidate
+used `RIPPLE_MODE=live`, `RIPPLE_SECRET_MODE=live` and
+`RIPPLE_POLL_INTERVAL=0` with disposable credentials and dummy provider
+values. Docker networking was disabled, Traefik routing was disabled and
+no ports were published. This check covers configuration and startup only.
+It used no genuine provider keys and made no provider calls. The
+[live workflow evidence](live-workflow.md) records provider execution separately.
+
+Inside the container, anonymous access to `/api/workspace` returned 401.
+Authenticated access returned 200 with no configuration gaps, and MCP
+listed nine tools. The switch from PM-JAY to Ireland persisted across
+a restart. The candidate returned to health in 0.56 seconds.
+
+Cleanup removed the candidate container, image, volume and temporary secret
+files. All nine pre-existing containers retained their IDs, images, start
+timestamps and running state. Public health remained OK.
+
 ## Sandbox accounting, rollback and deviations
 
-Hosted and local drills both ran replay. The linked evaluator runs in
-process; no external sandbox was created. The hosted database records a
+The hosted and local backup drills both ran in replay mode. The linked
+evaluator ran in process and created no external sandbox. The hosted database records a
 sandbox ID for each of its 3 runs, each with cleanup status `destroyed`
 and none pending, so no sandbox is unaccounted for. This is distinct from
 the live sandbox evidence recorded for [#59](https://github.com/nrynss/ripple/issues/59).
