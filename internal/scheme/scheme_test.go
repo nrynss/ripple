@@ -348,4 +348,10 @@ func TestIrelandInclusiveUpperBoundMutant(t *testing.T) {
 	if report.Status != evalrun.Fail {
 		t.Fatalf("lte age_on_date 8 mutant passed: %+v", report)
 	}
+	// The first 8th-birthday check (index 10 in suite order) expects an
+	// ineligible child on the eighth birthday to stay ineligible; the
+	// inclusive mutant wrongly makes that child eligible.
+	if want := "expected ineligible/ineligible, got ineligible/eligible"; !strings.Contains(report.Reason, want) {
+		t.Fatalf("mutant reason %q does not contain %q", report.Reason, want)
+	}
 }
