@@ -259,10 +259,9 @@ func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
 // unusable explains why a rule with this start date can never pass a preview:
 // it must not predate the rule it amends or follow the cases' fixed date.
 func (a *API) unusable(effectiveFrom string) string {
-	last, e1 := a.suiteDate()
-	old, e2 := earlier()
-	if e1 != nil || e2 != nil || effectiveFrom < old.EffectiveFrom || effectiveFrom > last {
-		return "the effective date must be from " + old.EffectiveFrom + " to " + last + ", when the earlier rule and the synthetic cases apply"
+	first, last := a.scheme.Baseline.EffectiveFrom, a.scheme.EvaluationDate
+	if effectiveFrom < first || effectiveFrom > last {
+		return "the effective date must be from " + first + " to " + last + ", when the earlier rule and the synthetic cases apply"
 	}
 	return ""
 }

@@ -34,6 +34,7 @@ COPY fixtures.go ./
 COPY cmd/ripple/ cmd/ripple/
 COPY internal/ internal/
 COPY testdata/ testdata/
+COPY schemes/ schemes/
 COPY web/dist.go web/
 COPY --from=frontend /src/web/dist/ web/dist/
 RUN CGO_ENABLED=1 go build -mod=readonly -trimpath -o /out/ripple ./cmd/ripple

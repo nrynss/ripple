@@ -32,12 +32,24 @@ func (f *approvalFixture) open(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _, tests := historyFixture(t)
+	f.History.Trust("pmjay", documents.Digest(tests))
+	f.History.Trust("other", documents.Digest(tests))
 	f.DB, err = store.Open(t.Context(), filepath.Join(f.dir, "operations.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	h, db := f.History, f.DB
 	t.Cleanup(func() { h.Close(); db.Close() })
+}
+
+func manifest(t *testing.T, id string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../../schemes/pmjay/scheme.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Replace(b, []byte(`"id": "pmjay"`), []byte(`"id": "`+id+`"`), 1)
 }
 
 func prepareFixture(t *testing.T) *approvalFixture {
@@ -69,7 +81,7 @@ func (f *approvalFixture) preview(t *testing.T, runID string, c Candidate) {
 		}
 		return b
 	}
-	inputs := evalrun.Inputs{evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests, evalrun.CasesFile: read("cases/cases.json")}
+	inputs := evalrun.Inputs{evalrun.SchemeFile: manifest(t, c.Scheme), evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests, evalrun.CasesFile: read("cases/cases.json")}
 	binary := []byte("replay binary")
 	digests := map[string]string{impact.EvaluatorFile: documents.Digest(binary)}
 	for name, data := range inputs {
@@ -84,7 +96,7 @@ func (f *approvalFixture) preview(t *testing.T, runID string, c Candidate) {
 	if _, err := runner.Verify(ctx, run, x); err != nil {
 		t.Fatal(err)
 	}
-	f.pins = Pins{digests[impact.EvaluatorFile], digests[evalrun.CasesFile], "2024-10-29", "replay"}
+	f.pins = Pins{digests[impact.EvaluatorFile], digests[evalrun.CasesFile], "2024-10-29", "replay", digests[evalrun.SchemeFile]}
 	f.Inputs = func(context.Context) (Pins, error) { return f.pins, nil }
 	f.Now = func() time.Time { return f.today }
 	archive := documents.Archive(filepath.Join(f.dir, "documents"))
@@ -198,7 +210,7 @@ func TestRejectStaleOrUnauthenticatedApproval(t *testing.T) {
 		}
 	}
 	valid := f.pins
-	for _, field := range []*string{&f.pins.EvaluatorSHA256, &f.pins.DatasetSHA256, &f.pins.Mode, &f.pins.EvaluationDate} {
+	for _, field := range []*string{&f.pins.SchemeSHA256, &f.pins.EvaluatorSHA256, &f.pins.DatasetSHA256, &f.pins.Mode, &f.pins.EvaluationDate} {
 		*field = "drift"
 		if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrPreview) {
 			t.Fatal(err)

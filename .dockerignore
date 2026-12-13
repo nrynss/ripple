@@ -5,6 +5,7 @@
 !cmd/
 !internal/
 !testdata/
+!schemes/
 !web/
 web/**
 !web/dist.go

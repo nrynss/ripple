@@ -41,7 +41,7 @@ jobs:
         run: |
           stage=$(mktemp -d)
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o "$stage/ripple-eval" ./cmd/ripple-eval
-          cp testdata/rules/{old,new}-policy.json testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage"
+          cp schemes/pmjay/scheme.json testdata/rules/{old,new}-policy.json testdata/cases/cases.json internal/evalrun/testdata/tests.json "$stage"
           cd "$stage"
           test "$(wc -c < ripple-eval)" -le 8388608
           ./ripple-eval run

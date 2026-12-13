@@ -46,6 +46,7 @@ type Approval struct {
 // of the historical manifest. Replay and live approvals are distinct.
 type Pins struct {
 	EvaluatorSHA256, DatasetSHA256, EvaluationDate, Mode string
+	SchemeSHA256                                         string
 }
 
 type Activator struct {
@@ -100,7 +101,7 @@ func (a *Activator) locked(ctx context.Context, fn func(history, ops *sql.Tx) er
 }
 
 func (a *Activator) verify(ctx context.Context, history *sql.Tx, i intent) error {
-	c, err := readCandidate(ctx, history, i.Branch)
+	c, err := a.History.readCandidate(ctx, history, i.Branch)
 	if err != nil {
 		return err
 	}
@@ -111,7 +112,10 @@ func (a *Activator) verify(ctx context.Context, history *sql.Tx, i intent) error
 	if err != nil {
 		return err
 	}
-	if pins != i.Pins || (pins.Mode != "replay" && pins.Mode != "live") {
+	// The stored intent has no column for the scheme manifest. Its output digest
+	// covers the report, which names the scheme and the manifest's digest.
+	i.SchemeSHA256 = pins.SchemeSHA256
+	if pins.SchemeSHA256 == "" || pins != i.Pins || (pins.Mode != "replay" && pins.Mode != "live") {
 		return ErrPreview
 	}
 	m, err := impact.LoadManifest(ctx, a.DB, i.RunID)
@@ -120,7 +124,8 @@ func (a *Activator) verify(ctx context.Context, history *sql.Tx, i intent) error
 	}
 	if m.BaseCommit != i.Base || m.CandidateCommit != i.Candidate || m.OutputSHA256 != i.Output ||
 		m.EvaluatorSHA256 != pins.EvaluatorSHA256 || m.DatasetSHA256 != pins.DatasetSHA256 ||
-		m.EvaluationDate != pins.EvaluationDate || m.Mode != pins.Mode {
+		m.EvaluationDate != pins.EvaluationDate || m.Mode != pins.Mode ||
+		m.Report.Scheme != i.Scheme || m.Report.InputSHA256[evalrun.SchemeFile] != pins.SchemeSHA256 {
 		return ErrPreview
 	}
 	for name, data := range map[string][]byte{evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests} {
@@ -202,7 +207,7 @@ func (a *Activator) prepare(ctx context.Context, r Reviewer, req ApprovalRequest
 		}
 		i := intent{Approval: Approval{ID: req.CandidateCommit, Reviewer: r.ID, RunID: req.RunID, EffectiveDate: parts[2]},
 			Branch: req.Branch, Scheme: parts[1], Base: req.BaseCommit, Candidate: req.CandidateCommit, Output: m.OutputSHA256,
-			Pins: Pins{m.EvaluatorSHA256, m.DatasetSHA256, m.EvaluationDate, m.Mode}}
+			Pins: Pins{EvaluatorSHA256: m.EvaluatorSHA256, DatasetSHA256: m.DatasetSHA256, EvaluationDate: m.EvaluationDate, Mode: m.Mode}}
 		if err := a.verify(ctx, history, i); err != nil {
 			return err
 		}

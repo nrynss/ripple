@@ -8,25 +8,28 @@ import (
 	"net/http"
 )
 
-type replay string
+type replay struct {
+	Instructions
+	candidate []byte
+}
 
-// Replay simulates the three model replies for the archived senior expansion
+// Replay simulates the three model replies for a scheme's recorded release
 // only. Set APIKey to "replay". This transport never calls a network.
-func Replay(candidate []byte) http.RoundTripper { return replay(candidate) }
+func Replay(i Instructions, candidate []byte) http.RoundTripper { return replay{i, candidate} }
 
 func (p replay) RoundTrip(req *http.Request) (*http.Response, error) {
 	defer req.Body.Close()
 	var q request
 	var in publicInput
-	if req.Header.Get("Authorization") != "Bearer replay" || req.URL.String() != endpoint || json.NewDecoder(req.Body).Decode(&q) != nil || q.Model != Model || json.Unmarshal([]byte(q.Input), &in) != nil || in.DemonstrationDate != "2024-10-29" {
-		return nil, errors.New("not a senior expansion replay")
+	if req.Header.Get("Authorization") != "Bearer replay" || req.URL.String() != endpoint || json.NewDecoder(req.Body).Decode(&q) != nil || q.Model != Model || json.Unmarshal([]byte(q.Input), &in) != nil || in.DemonstrationDate == "" || in.DemonstrationDate != p.Recorded[in.Source].Date {
+		return nil, errors.New("not the recorded release")
 	}
 	var text string
 	switch q.Instructions {
-	case classify:
+	case p.classify():
 		text = "RELEVANT"
-	case generate:
-		text = string(p)
+	case p.generate():
+		text = string(p.candidate)
 	case review:
 		text = "VERIFIED"
 	default:

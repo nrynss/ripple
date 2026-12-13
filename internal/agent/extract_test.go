@@ -14,12 +14,28 @@ import (
 	"github.com/nrynss/keel/sqlite"
 	"github.com/nrynss/ripple/internal/documents"
 	"github.com/nrynss/ripple/internal/monitor"
+	"github.com/nrynss/ripple/internal/policy"
 	"github.com/nrynss/ripple/internal/store"
 )
 
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// senior mirrors the PM-JAY instructions, which import this package.
+func senior(t *testing.T) Instructions {
+	t.Helper()
+	raw, err := os.ReadFile("../../testdata/rules/old-policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := policy.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Instructions{Programme: "AB PM-JAY", Topic: "expanding AB PM-JAY health coverage to senior citizens", Fields: old.Fields, Baseline: old,
+		Recorded: map[string]Recorded{"c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826": {" — Background, paragraph 1, first sentence after the comma", "2024-10-29"}}}
+}
 
 func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB) {
 	t.Helper()
@@ -47,7 +63,7 @@ func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB
 	if err != nil || len(docs) != 1 {
 		t.Fatalf("replay: %v", err)
 	}
-	return Client{APIKey: "replay", Archive: documents.Archive(dir), Transport: Replay(candidate)}, m, docs[0].SHA256, string(candidate), db
+	return Client{Instructions: senior(t), APIKey: "replay", Archive: documents.Archive(dir), Transport: Replay(senior(t), candidate)}, m, docs[0].SHA256, string(candidate), db
 }
 
 func TestReplay(t *testing.T) {
@@ -136,7 +152,7 @@ func TestExtraction(t *testing.T) {
 						t.Fatalf("unexpected input %q", k)
 					}
 				}
-				if calls == 0 && q.Instructions != classify || calls > 0 && q.Instructions != generate && q.Instructions != review || (q.Instructions == review) != (in["draft"] != nil) {
+				if calls == 0 && q.Instructions != c.Instructions.classify() || calls > 0 && q.Instructions != c.Instructions.generate() && q.Instructions != review || (q.Instructions == review) != (in["draft"] != nil) {
 					t.Fatal("invalid stage")
 				}
 				reply := tc.replies[calls]
@@ -167,6 +183,30 @@ func TestExtraction(t *testing.T) {
 				t.Fatalf("got %+v calls %d", got, calls)
 			}
 		})
+	}
+}
+
+// The live evidence in docs/extraction.md was recorded with these exact prompts.
+func TestPromptsMatchLiveEvidence(t *testing.T) {
+	i := senior(t)
+	for prompt, want := range map[string]string{
+		i.classify(): "5d063cd904d835658014535d1fe5e0f00eaab050548c4a49b5d18226803189ca",
+		i.generate(): "bab70570106d6df65cb19f3da00e3339cf62f83d2466be1f3862277e263ab78b",
+		review:       "a011277d21b1382faab9d561b813caa8a0a94441f5bd2a54f56139abf88528ce",
+	} {
+		if documents.Digest([]byte(prompt)) != want {
+			t.Errorf("prompt changed: %s", prompt)
+		}
+	}
+}
+
+// A scheme whose earlier rule this drafting format cannot hold sends nothing.
+func TestUnusableInstructions(t *testing.T) {
+	c, m, digest, _, _ := fixture(t)
+	c.Instructions.Baseline.Expression = policy.Expr{Op: "any", Children: []policy.Expr{c.Instructions.Baseline.Expression}}
+	c.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("sent a prompt"); return nil, nil })
+	if got := c.Extract(t.Context(), m, digest, ""); got.Status != NeedsReview || got.Stage != "source" {
+		t.Fatal(got)
 	}
 }
 

@@ -90,6 +90,7 @@ func TestInterruptedSandbox(t *testing.T) {
 	w := impact.Workload{ID: "fixture", BaseCommit: "base", CandidateCommit: "draft", Evaluator: []byte("linked-evaluator"), Inputs: evalrun.Inputs{}}
 	w.SHA256 = map[string]string{impact.EvaluatorFile: digest(w.Evaluator)}
 	for name, path := range map[string]string{
+		evalrun.SchemeFile:    "schemes/pmjay/scheme.json",
 		evalrun.OldPolicyFile: "testdata/rules/old-policy.json", evalrun.NewPolicyFile: "testdata/rules/new-policy.json",
 		evalrun.CasesFile: "testdata/cases/cases.json", evalrun.TestsFile: "internal/evalrun/testdata/tests.json",
 	} {

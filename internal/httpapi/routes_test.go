@@ -12,10 +12,24 @@ import (
 
 	"github.com/nrynss/keel/job"
 	"github.com/nrynss/ripple/internal/history"
+	"github.com/nrynss/ripple/internal/scheme"
 	"github.com/nrynss/ripple/internal/store"
 )
 
 const password = "synthetic-test-only"
+
+func pmjay(t *testing.T) scheme.Scheme {
+	t.Helper()
+	r, err := scheme.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Get(scheme.PMJAY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
 
 func workspace(t *testing.T, dir string) (*API, *httptest.Server, func()) {
 	t.Helper()
@@ -27,7 +41,7 @@ func workspace(t *testing.T, dir string) (*API, *httptest.Server, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Reviewers: map[string]string{"alice": password, "bob": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay}
+	cfg := Config{Scheme: pmjay(t), DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant", Reviewers: map[string]string{"alice": password, "bob": password}, Evaluator: []byte("offline-fixture"), Mode: ModeReplay}
 	a, err := Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)

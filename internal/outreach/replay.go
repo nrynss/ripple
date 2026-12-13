@@ -30,15 +30,16 @@ func (archive) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Replay runs the real resolver with synthetic registry records and a
 // deterministic translation adapter. Neither side can contact the network.
-func Replay() Translator {
+func Replay(t Templates) Translator {
 	p := discovery.Provider{Capability: discovery.Translate, Handle: "demo", Tool: "translate", Endpoint: "https://translation.example.org/mcp"}
 	return Translator{
-		Resolver: discovery.Resolver{Trusted: []discovery.Provider{p}, Transport: archive{}, Clock: func() time.Time { return time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC) }},
+		Templates: t,
+		Resolver:  discovery.Resolver{Trusted: []discovery.Provider{p}, Transport: archive{}, Clock: func() time.Time { return time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC) }},
 		Call: func(_ context.Context, selected discovery.Provider, text, target string) (string, error) {
-			if selected != p || text != English || target != "ml" {
+			if selected != p || text != t.Text["en"] || target != t.Language || t.Text[target] == "" {
 				return "", errors.New("unsupported replay input")
 			}
-			return Malayalam, nil
+			return t.Text[target], nil
 		},
 	}
 }

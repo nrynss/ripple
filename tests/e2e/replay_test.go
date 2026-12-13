@@ -26,6 +26,7 @@ import (
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/outreach"
 	"github.com/nrynss/ripple/internal/policy"
+	"github.com/nrynss/ripple/internal/scheme"
 	"github.com/nrynss/ripple/internal/store"
 )
 
@@ -56,7 +57,12 @@ func open(t *testing.T, dir string, binary []byte) workspace {
 	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
 	check(t, err)
 	t.Cleanup(func() { db.Close() })
+	schemes, err := scheme.Builtin()
+	check(t, err)
+	selected, err := schemes.Get(scheme.PMJAY)
+	check(t, err)
 	api, err := httpapi.Open(t.Context(), httpapi.Config{
+		Scheme:  selected,
 		History: h, DB: db, Directory: filepath.Join(dir, "archive"), Tenant: "isolated", Evaluator: binary, Mode: httpapi.ModeReplay,
 		Reviewers: map[string]string{"reviewer": password}, MCPTokens: map[string]string{"reviewer": token},
 	})
@@ -294,7 +300,9 @@ func (w workspace) compareCLI(stage string, req history.ApprovalRequest, ev evid
 	check(w.T, err)
 	cases, err := ripple.Replay.ReadFile("testdata/cases/cases.json")
 	check(w.T, err)
-	for name, data := range (evalrun.Inputs{evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests, evalrun.CasesFile: cases}) {
+	manifest, err := ripple.Replay.ReadFile("schemes/pmjay/scheme.json")
+	check(w.T, err)
+	for name, data := range (evalrun.Inputs{evalrun.SchemeFile: manifest, evalrun.OldPolicyFile: c.OldPolicy, evalrun.NewPolicyFile: c.NewPolicy, evalrun.TestsFile: c.Tests, evalrun.CasesFile: cases}) {
 		if digest(data) != ev.Inputs[name] {
 			w.Fatal("unexpected input digest")
 		}

@@ -13,7 +13,10 @@ const (
 	Skipped = "skipped"
 )
 
+// Report names the scheme, and InputSHA256 covers its manifest and test suite.
 type Report struct {
+	Scheme         string                 `json:"scheme"`
+	SchemeVersion  string                 `json:"scheme_version"`
 	Status         string                 `json:"status"`
 	Validation     string                 `json:"validation"`
 	Tests          string                 `json:"tests"`
@@ -32,13 +35,16 @@ func (r Report) reject(reason string) (Report, error) {
 // Run returns an error only for invalid transport. A completed rejection is
 // a normal result so Keel can still collect the report after a zero exit.
 func Run(inputs Inputs) (Report, error) {
-	tests, cases, err := readData(inputs)
+	d, err := readData(inputs)
 	if err != nil {
 		return Report{}, err
 	}
-	r := Report{Status: Fail, Validation: Fail, Tests: Skipped, EvaluationDate: tests.EvaluationDate, InputSHA256: map[string]string{}}
+	r := Report{Scheme: d.scheme.ID, SchemeVersion: d.scheme.Version, Status: Fail, Validation: Fail, Tests: Skipped, EvaluationDate: d.date, InputSHA256: map[string]string{}}
 	for name, data := range inputs {
 		r.InputSHA256[name] = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	if r.InputSHA256[TestsFile] != d.scheme.SuiteSHA256 {
+		return r.reject("the tests are not the reviewed suite of this scheme")
 	}
 	old, err := policy.Parse(inputs[OldPolicyFile])
 	if err != nil {
@@ -49,30 +55,35 @@ func Run(inputs Inputs) (Report, error) {
 		return r.reject("new policy: " + err.Error())
 	}
 	for _, p := range []policy.Policy{old, candidate} {
+		if !d.scheme.accepts(p) {
+			return r.reject("policy fields differ from the scheme")
+		}
 		if _, err := policy.Evaluate(p, nil, r.EvaluationDate); err != nil {
 			return r.reject(err.Error())
 		}
 	}
 	// Bound retained traces before evaluating any large caseload.
-	if (nodes(old.Expression)+nodes(candidate.Expression))*len(cases) > 20000 {
+	if (nodes(old.Expression)+nodes(candidate.Expression))*len(d.cases) > 20000 {
 		return r.reject("comparison exceeds trace budget")
 	}
 	r.Validation = Pass
 	r.Tests = Fail
-	witness, err := policy.CheckSeniorExpansion(old, candidate, r.EvaluationDate, 20241029)
-	if err != nil {
-		return r.reject(err.Error())
-	}
-	if witness != nil {
-		r.Counterexample = witness
-		return r.reject("senior expansion failed to preserve prior coverage")
-	}
-	for i, test := range tests.Checks {
-		before, err := policy.Evaluate(old, test.facts(), r.EvaluationDate)
+	for _, rule := range d.scheme.Invariants {
+		witness, err := policy.CheckPreserved(old, candidate, rule.Given, r.EvaluationDate, rule.Seed)
 		if err != nil {
 			return r.reject(err.Error())
 		}
-		after, err := policy.Evaluate(candidate, test.facts(), r.EvaluationDate)
+		if witness != nil {
+			r.Counterexample = witness
+			return r.reject("the amendment does not preserve earlier coverage")
+		}
+	}
+	for i, test := range d.checks {
+		before, err := policy.Evaluate(old, test.Facts, r.EvaluationDate)
+		if err != nil {
+			return r.reject(err.Error())
+		}
+		after, err := policy.Evaluate(candidate, test.Facts, r.EvaluationDate)
 		if err != nil {
 			return r.reject(err.Error())
 		}
@@ -81,7 +92,7 @@ func Run(inputs Inputs) (Report, error) {
 		}
 	}
 	r.Tests = Pass
-	comparison, err := policy.Compare(old, candidate, cases, r.EvaluationDate)
+	comparison, err := policy.Compare(old, candidate, d.cases, r.EvaluationDate)
 	if err != nil {
 		return r.reject(err.Error())
 	}

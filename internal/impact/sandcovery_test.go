@@ -109,8 +109,11 @@ func (c *cloud) exec(r *http.Request) (*http.Response, error) {
 		return reply(200, exit), nil
 	}
 	c.execs++
-	report, err := evalrun.Run(evalrun.Inputs{evalrun.OldPolicyFile: c.files[evalrun.OldPolicyFile], evalrun.NewPolicyFile: c.files[evalrun.NewPolicyFile],
-		evalrun.TestsFile: c.files[evalrun.TestsFile], evalrun.CasesFile: c.files[evalrun.CasesFile]})
+	inputs := evalrun.Inputs{}
+	for _, name := range evalrun.InputNames() {
+		inputs[name] = c.files[name]
+	}
+	report, err := evalrun.Run(inputs)
 	if err != nil {
 		return nil, err
 	}

@@ -47,9 +47,8 @@ func amend(t *testing.T, a *API) {
 		}
 		return data
 	}
-	a.cases = read("testdata/cases/cases.json")
-	a.amendment.Store(&amendment{candidate: history.Candidate{BaseCommit: "base", CandidateCommit: "candidate", OldPolicy: read("testdata/rules/old-policy.json"),
-		NewPolicy: read("testdata/rules/new-policy.json"), Tests: read("internal/evalrun/testdata/tests.json")}})
+	a.amendment.Store(&amendment{candidate: history.Candidate{Scheme: a.scheme.ID, BaseCommit: "base", CandidateCommit: "candidate", OldPolicy: read("testdata/rules/old-policy.json"),
+		NewPolicy: read("testdata/rules/new-policy.json"), Tests: a.scheme.Tests}})
 }
 
 func waitGap(t *testing.T, a *API, want string) {

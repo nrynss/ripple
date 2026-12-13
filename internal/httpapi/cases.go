@@ -70,8 +70,8 @@ func (a *API) impactFor(ctx context.Context, u Reviewer) (impactView, error) {
 	if err != nil || snap.Status != "done" {
 		return impactView{}, nil
 	}
-	m, err := impact.LoadManifest(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != a.current().CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
+	m, err := impact.LoadForDisplay(ctx, a.db, id)
+	if err != nil || m.CandidateCommit != a.current().CandidateCommit || m.DatasetSHA256 != digest(a.scheme.Cases) {
 		return impactView{}, impact.ErrUnverified
 	}
 	comparison := m.Report.Comparison
@@ -117,8 +117,8 @@ func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseV
 	if err != nil || snap.Status != "done" {
 		return caseView{}, sql.ErrNoRows
 	}
-	m, err := impact.LoadManifest(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != current.CandidateCommit || m.DatasetSHA256 != digest(a.cases) {
+	m, err := impact.LoadForDisplay(ctx, a.db, id)
+	if err != nil || m.CandidateCommit != current.CandidateCommit || m.DatasetSHA256 != digest(a.scheme.Cases) {
 		return caseView{}, impact.ErrUnverified
 	}
 	active, err := a.activeRunOf(ctx, current)
@@ -129,7 +129,7 @@ func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseV
 		ID    string
 		Birth *string `json:"date_of_birth"`
 	}
-	if json.Unmarshal(a.cases, &cases) != nil {
+	if json.Unmarshal(a.scheme.Cases, &cases) != nil {
 		return caseView{}, errors.New("unavailable")
 	}
 	for i, c := range m.Report.Comparison.Changes {

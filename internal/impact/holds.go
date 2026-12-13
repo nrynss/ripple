@@ -44,7 +44,7 @@ func Apply(ctx context.Context, db *sqlite.DB, scheme string, w Workload) error 
 	if err != nil {
 		return err
 	}
-	if !passed(report) {
+	if !passed(report) || report.Scheme != scheme {
 		return ErrUnverified
 	}
 	raw, err := json.Marshal(report)
@@ -57,11 +57,18 @@ func Apply(ctx context.Context, db *sqlite.DB, scheme string, w Workload) error 
 		return err
 	}
 	defer tx.Rollback()
-	m, err := LoadManifest(ctx, db, w.ID)
+	m, err := LoadForDisplay(ctx, db, w.ID)
 	if err != nil {
 		return err
 	}
-	if m.OutputSHA256 != digest(raw) || m.BaseCommit != w.BaseCommit || m.CandidateCommit != w.CandidateCommit || m.EvaluatorSHA256 != w.SHA256[EvaluatorFile] {
+	if m.BaseCommit != w.BaseCommit || m.CandidateCommit != w.CandidateCommit {
+		return ErrUnverified
+	}
+	if m.Report.Scheme == "" {
+		if !m.matchesLegacyReport(report) {
+			return ErrUnverified
+		}
+	} else if m.OutputSHA256 != digest(raw) || m.EvaluatorSHA256 != w.SHA256[EvaluatorFile] {
 		return ErrUnverified
 	}
 	var prior string

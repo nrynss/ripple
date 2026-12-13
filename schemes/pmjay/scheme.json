@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "pmjay",
+  "version": "1",
+  "name": "AB PM-JAY",
+  "jurisdiction": "IN",
+  "fields": {
+    "previously_eligible": {"type": "boolean", "required": true},
+    "date_of_birth": {"type": "date"}
+  },
+  "invariants": [
+    {"kind": "preserves_coverage", "given": {"previously_eligible": true}, "seed": 20241029}
+  ],
+  "suite_sha256": "54f4ca7329b24f222e2e7bea3891a164482e25ab6f83f771da0245c5c8d0ac35",
+  "files": {
+    "baseline": "testdata/rules/old-policy.json",
+    "tests": "internal/evalrun/testdata/tests.json",
+    "cases": "testdata/cases/cases.json",
+    "evidence": ["testdata/policy/evidence.json"]
+  },
+  "outreach": {
+    "language": "ml",
+    "locales": {
+      "en": "schemes/pmjay/outreach.en.txt",
+      "ml": "schemes/pmjay/outreach.ml.txt"
+    }
+  }
+}

@@ -40,7 +40,7 @@ func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) 
 // Bind the run's identity and exact input set before allocating. The results
 // are absent until both the remote artifact and the offline evaluation agree.
 func (m Manifest) binding() string {
-	data, _ := json.Marshal([]string{m.RunID, m.BaseCommit, m.CandidateCommit, m.EvaluatorSHA256, m.DatasetSHA256, m.EvaluationDate, m.Mode, m.OutputSHA256,
+	data, _ := json.Marshal([]string{m.Report.Scheme, m.Report.SchemeVersion, m.Report.InputSHA256[evalrun.SchemeFile], m.RunID, m.BaseCommit, m.CandidateCommit, m.EvaluatorSHA256, m.DatasetSHA256, m.EvaluationDate, m.Mode, m.OutputSHA256,
 		m.Report.InputSHA256[evalrun.OldPolicyFile], m.Report.InputSHA256[evalrun.NewPolicyFile], m.Report.InputSHA256[evalrun.TestsFile], m.Report.InputSHA256[evalrun.CasesFile]})
 	return digest(data)
 }
@@ -148,9 +148,20 @@ func (r *Runner) Verify(ctx context.Context, w Workload, result Execution) (Mani
 	return m, nil
 }
 
-// LoadManifest is read-only and fails closed for absent or damaged records.
+// LoadManifest is read-only and fails closed for absent or damaged records,
+// and for runs recorded before reports named their scheme.
 // Approval must also compare pinned hashes with current candidate and inputs.
 func LoadManifest(ctx context.Context, db *sqlite.DB, id string) (Manifest, error) {
+	return loadManifest(ctx, db, id, false)
+}
+
+// LoadForDisplay also accepts the historical format for an already active
+// decision. Never use this path for a new approval or a pending intent.
+func LoadForDisplay(ctx context.Context, db *sqlite.DB, id string) (Manifest, error) {
+	return loadManifest(ctx, db, id, true)
+}
+
+func loadManifest(ctx context.Context, db *sqlite.DB, id string, history bool) (Manifest, error) {
 	var m Manifest
 	var data []byte
 	var binding string
@@ -162,7 +173,14 @@ func LoadManifest(ctx context.Context, db *sqlite.DB, id string) (Manifest, erro
 	if err != nil {
 		return Manifest{}, errors.Join(ErrUnverified, err)
 	}
-	if digest(data) != m.OutputSHA256 || json.Unmarshal(data, &m.Report) != nil || !passed(m.Report) || m.binding() != binding || m.Report.EvaluationDate != m.EvaluationDate || m.Report.InputSHA256[evalrun.CasesFile] != m.DatasetSHA256 {
+	if digest(data) != m.OutputSHA256 || json.Unmarshal(data, &m.Report) != nil || !passed(m.Report) || m.Report.EvaluationDate != m.EvaluationDate || m.Report.InputSHA256[evalrun.CasesFile] != m.DatasetSHA256 {
+		return Manifest{}, ErrUnverified
+	}
+	if m.Report.Scheme == "" {
+		if !history || !m.legacyActive(ctx, db, binding) {
+			return Manifest{}, ErrUnverified
+		}
+	} else if m.binding() != binding {
 		return Manifest{}, ErrUnverified
 	}
 	return m, nil

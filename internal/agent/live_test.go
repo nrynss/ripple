@@ -36,6 +36,7 @@ type call struct {
 // holds anything other than public input.
 type recorder struct {
 	t     *testing.T
+	i     Instructions
 	calls []call
 }
 
@@ -68,7 +69,7 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 			r.t.Fatal("prompt holds private data")
 		}
 	}
-	stage := map[string]string{classify: "classification", generate: "extraction", review: "review"}[q.Instructions]
+	stage := map[string]string{r.i.classify(): "classification", r.i.generate(): "extraction", review: "review"}[q.Instructions]
 	if stage == "" {
 		r.t.Fatal("unknown prompt")
 	}
@@ -112,7 +113,7 @@ func TestLive(t *testing.T) {
 		t.Skip("set RIPPLE_LIVE_EXTRACTION to a results file to call the real model")
 	}
 	c, m, digest, fixed, _ := fixture(t)
-	rec := &recorder{t: t}
+	rec := &recorder{t: t, i: c.Instructions}
 	c.LiveUseVerified, c.APIKey, c.Transport = true, os.Getenv("OPENCODE_API_KEY"), rec
 	want, err := policy.Parse([]byte(fixed))
 	if err != nil {
@@ -267,11 +268,13 @@ func commit(t *testing.T, p policy.Policy, digest string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tests := read("internal/evalrun/testdata/tests.json")
+	h.Trust("pmjay", documents.Digest(tests))
 	base, err := h.Seed(t.Context(), "pmjay", old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := h.Propose(t.Context(), "pmjay", base, digest, p, read("internal/evalrun/testdata/tests.json"))
+	got, err := h.Propose(t.Context(), "pmjay", base, digest, p, tests)
 	if err != nil {
 		t.Error(err)
 	}

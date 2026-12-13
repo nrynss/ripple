@@ -16,6 +16,7 @@ func fixture(t *testing.T) Inputs {
 	t.Helper()
 	inputs := Inputs{}
 	for name, path := range map[string]string{
+		SchemeFile:    "../../schemes/pmjay/scheme.json",
 		OldPolicyFile: "../../testdata/rules/old-policy.json",
 		NewPolicyFile: "../../testdata/rules/new-policy.json",
 		CasesFile:     "../../testdata/cases/cases.json",
@@ -57,7 +58,7 @@ func TestRepeatableReport(t *testing.T) {
 	if err := json.Unmarshal(first, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != Pass || r.Validation != Pass || r.Tests != Pass || r.Comparison == nil || len(r.Comparison.Changes) != 200 || r.Comparison.Counts[policy.NewlyEligible] != 50 {
+	if r.Status != Pass || r.Validation != Pass || r.Tests != Pass || r.Comparison == nil || len(r.Comparison.Changes) != 200 || r.Comparison.Counts[policy.NewlyEligible] != 50 || r.Scheme != "pmjay" || r.SchemeVersion != "1" {
 		t.Fatalf("run did not pass: %s", r.Reason)
 	}
 	for name, data := range inputs {
@@ -88,7 +89,7 @@ func TestPolicyRejection(t *testing.T) {
 		inputs := fixture(t)
 		inputs[NewPolicyFile] = bytes.Replace(inputs[NewPolicyFile], []byte(tc.from), []byte(tc.to), 1)
 		r, err := Run(inputs)
-		if err != nil || r.Status != Fail || r.Validation != tc.validation || r.Tests != tc.tests || r.Comparison != nil || r.Reason == "" || (r.Counterexample != nil) != tc.witness || len(r.InputSHA256) != 4 {
+		if err != nil || r.Status != Fail || r.Validation != tc.validation || r.Tests != tc.tests || r.Comparison != nil || r.Reason == "" || (r.Counterexample != nil) != tc.witness || len(r.InputSHA256) != 5 {
 			t.Fatalf("bad rejection for %s: %+v, %v", tc.to, r, err)
 		}
 	}

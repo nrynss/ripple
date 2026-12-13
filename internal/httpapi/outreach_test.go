@@ -61,11 +61,11 @@ func TestDraftApproval(t *testing.T) {
 	request(t, s, "alice", "POST", path+"/approve", "ok", approve, 200)
 	request(t, s, "alice", "POST", path+"/approve", "repeat", approve, 409)
 	clear("SYN-007")
-	tr := outreach.Replay()
+	tr := outreach.Replay(a.scheme.Templates)
 	called := false
 	tr.Call = func(_ context.Context, _ discovery.Provider, text, lang string) (string, error) {
 		called = true
-		if text != outreach.English || lang != "ml" {
+		if text != a.scheme.Templates.Text["en"] || lang != "ml" {
 			t.Fatal("private input")
 		}
 		return "കേസ്", nil

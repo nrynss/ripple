@@ -8,13 +8,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	_ "github.com/dolthub/doltlite-driver"
 )
 
 // Store serializes the entire checkout/edit/restore sequence, including
 // approved reads. Never expose the underlying pool to a request handler.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db     *sql.DB
+	mu     sync.Mutex
+	suites map[string]string // trusted suite digest by scheme
+}
 
 func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {

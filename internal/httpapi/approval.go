@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nrynss/ripple"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/policy"
@@ -25,42 +24,23 @@ func (a *API) quoted(e policy.Evidence) error {
 	return nil
 }
 
-// suiteDate is the fixed date on which every synthetic case is evaluated.
-func (a *API) suiteDate() (string, error) {
-	var suite struct {
-		Date string `json:"evaluation_date"`
-	}
-	err := json.Unmarshal(a.tests, &suite)
-	return suite.Date, err
-}
-
 // openApproval makes a proposed amendment reviewable. verify checks its public
-// evidence against the archive, and runs again on approval. The baseline is
-// the same synthetic assumption in both modes. confirmedBy names the person who
+// evidence against the archive, and runs again on approval. The earlier
+// rule and its evidence come from the scheme in both modes. confirmedBy names the person who
 // supplied the effective date, if the release did not.
 func (a *API) openApproval(ctx context.Context, c history.Candidate, confirmedBy string, verify func(context.Context, policy.Evidence) error) error {
-	raw, err := ripple.Replay.ReadFile("testdata/policy/evidence.json")
-	if err != nil {
-		return err
-	}
-	if _, err = a.archive.Put(raw); err != nil {
-		return err
-	}
-	old, err := earlier()
-	if err != nil {
-		return err
-	}
-	date, err := a.suiteDate()
-	if err != nil {
-		return err
+	for _, source := range a.scheme.Evidence {
+		if _, err := a.archive.Put(source); err != nil {
+			return err
+		}
 	}
 	activator := &history.Activator{
 		History: a.history, DB: a.db, Now: time.Now,
 		Inputs: func(context.Context) (history.Pins, error) {
-			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(a.cases), EvaluationDate: date, Mode: a.mode}, nil
+			return history.Pins{EvaluatorSHA256: digest(a.evaluator), DatasetSHA256: digest(a.scheme.Cases), EvaluationDate: a.scheme.EvaluationDate, Mode: a.mode, SchemeSHA256: digest(a.scheme.Manifest)}, nil
 		},
 		VerifyEvidence: func(ctx context.Context, e policy.Evidence) error {
-			if e == old.Evidence["baseline"] {
+			if a.scheme.Established(e) {
 				return a.quoted(e)
 			}
 			return verify(ctx, e)

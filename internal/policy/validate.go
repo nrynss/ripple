@@ -44,7 +44,7 @@ func Validate(p Policy) error {
 		default:
 			return invalid(path, "unsupported type")
 		}
-		if name == "date_of_birth" && typ != "date" || name == "previously_eligible" && typ != "boolean" {
+		if name == "date_of_birth" && typ != "date" {
 			return invalid(path, "incorrect field type")
 		}
 	}
@@ -145,6 +145,9 @@ func (p Policy) validateExpr(e Expr, path string, depth int, used map[string]boo
 	}
 	return nil
 }
+
+// ValidLiteral reports whether value is a literal of a declared field type.
+func ValidLiteral(typ string, value any) bool { return validLiteral(typ, value) }
 
 func validLiteral(typ string, value any) bool {
 	switch v := value.(type) {

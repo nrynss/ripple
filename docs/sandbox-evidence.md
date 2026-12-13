@@ -64,6 +64,11 @@ execution.
 
 ## Repeat it
 
+The recorded run used the four-input evaluator at `d6e211d`. Check out that
+revision to reproduce its exact input format. The current evaluator also stages
+`scheme.json` and includes the scheme identity in the result. A new live run
+must compare against its own offline output and record fresh hashes.
+
 This creates two billable sandboxes and takes about six minutes. Check
 [readiness](credentials.md#check-readiness) first. Without
 `RIPPLE_LIVE_SANDCOVERY=1` both tests are skipped.

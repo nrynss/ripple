@@ -31,6 +31,7 @@ const (
 // readiness checks in docs/readiness.md pass. The free model does not train on
 // requests, but the provider retains them and may review them for misuse.
 type Client struct {
+	Instructions    Instructions
 	LiveUseVerified bool
 	APIKey          string
 	Transport       http.RoundTripper

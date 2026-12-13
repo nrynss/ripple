@@ -59,7 +59,7 @@ func Review(ctx context.Context, db *sqlite.DB, t Translator, runID, caseID, dec
 				return Draft{}, ErrUnavailable
 			}
 			template, source := t.Translate(ctx)
-			created = Draft{RunID: runID, CaseID: caseID, DecisionID: decisionID, Source: source, Language: "ml", English: English, Text: strings.ReplaceAll(template, "{{case_id}}", caseID)}
+			created = Draft{RunID: runID, CaseID: caseID, DecisionID: decisionID, Source: source, Language: t.Templates.Language, English: t.Templates.Text["en"], Text: strings.ReplaceAll(template, "{{case_id}}", caseID)}
 			created.Digest = created.digest()
 		}
 	}
