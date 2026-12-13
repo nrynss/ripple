@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowRight, ArrowUpRight } from '@lucide/svelte'
-  import { describe, formatTimestamp, post, sourceURL, watch, type Mode, type Review, type Snapshot } from './review'
+  import { describe, formatTimestamp, post, Refused, sourceURL, watch, type Mode, type Review, type Snapshot } from './review'
 
   let { data, mode = 'replay' }: { data: Review, mode?: Mode } = $props()
   const c = $derived(data.candidate)
@@ -56,7 +56,9 @@
       })
       if (result.status !== 'active' || result.id !== c.candidate_commit) throw new Error()
       approved = true
-    } catch { problem = 'Approval could not be confirmed. Reload and check the latest amendment.' }
+    } catch (e) {
+      problem = e instanceof Refused && e.message ? 'Not approved: ' + e.message : 'Approval could not be confirmed. Reload and check the latest amendment.'
+    }
     finally { pending = false }
   }
 </script>
@@ -104,13 +106,14 @@
   {/if}
   {#if revised}
     <div role="alert" id="revision-warning" class="revision-warning">
-      <h3>This release has been revised since the draft was prepared</h3>
+      <h3>Release {revision?.release_id} has been revised since the draft was prepared</h3>
       <p>The draft cites text first seen {citedSeen} (published {citedPublished}). The monitor has
         since found different text for the same release, first seen {latestSeen}
         (published {latestPublished}). The policy text has changed, not only the page layout,
         so approval is paused until the newer text has been reviewed.</p>
+      <p>Cited text SHA-256 <code>{revision?.cited_text_sha256}</code> · Latest text SHA-256 <code>{revision?.latest_text_sha256}</code></p>
       <p class="revision-actions">
-        {#if citedURL}<a href={citedURL} target="_blank" rel="noreferrer">Inspect the cited release <ArrowUpRight size={17}/></a>{/if}
+        {#if citedURL}<a href={citedURL} target="_blank" rel="noreferrer">Inspect the cited release page (now revised) <ArrowUpRight size={17}/></a>{/if}
         {#if revisedURL}<a href={revisedURL} target="_blank" rel="noreferrer">Inspect the revised release <ArrowUpRight size={17}/></a>{/if}
         <a href="#inbox">Inspect in inbox</a>
         <a href="#inbox">Redraft from the latest release</a>

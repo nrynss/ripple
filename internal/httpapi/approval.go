@@ -88,10 +88,14 @@ func (a *API) reviewState(ctx context.Context, st *schemeState, u Reviewer) (rev
 		return state, err
 	}
 	// Revision is reported for approved candidates too, so compute it before
-	// the approval row below shortcuts the evidence checks.
+	// the approval row below shortcuts the evidence checks. A revision
+	// storage failure must not fail this read: the warning is advisory, so
+	// review, MCP and impact reads proceed without revision information.
+	// approve() recomputes revisionOf directly and fails closed there; that
+	// gate, not this warning, is authoritative.
 	revision, err := revisionOf(ctx, st, c)
 	if err != nil {
-		return state, err
+		revision = nil
 	}
 	state.Revision = revision
 	err = a.db.Reader().QueryRowContext(ctx, `SELECT status FROM approvals WHERE id=?`, c.CandidateCommit).Scan(&state.Status)

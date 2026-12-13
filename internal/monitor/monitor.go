@@ -396,6 +396,15 @@ func (m *Monitor) History(ctx context.Context) ([]Document, error) {
 	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status FROM monitored_documents WHERE mode=? ORDER BY rowid`, m.scope())
 }
 
+// PendingByID returns pending-row metadata for one document in this
+// monitor's mode, rowid-ascending. It selects no passage text, so returned
+// Documents always have an empty Text; callers needing the text itself use
+// History or Find. It is the targeted probe for "what is the latest pending
+// version of this release" without scanning every monitored passage.
+func (m *Monitor) PendingByID(ctx context.Context, documentID string) ([]Document, error) {
+	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,'',published_at,discovered_at,status FROM monitored_documents WHERE mode=? AND document_id=? AND status='pending' ORDER BY rowid`, m.scope(), documentID)
+}
+
 func (m *Monitor) list(ctx context.Context, query string, args ...any) ([]Document, error) {
 	rows, err := m.db.Reader().QueryContext(ctx, query, args...)
 	if err != nil {

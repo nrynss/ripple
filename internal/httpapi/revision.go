@@ -59,7 +59,10 @@ func revisionOf(ctx context.Context, st *schemeState, candidate history.Candidat
 		// The monitor's not-found sentinel is unexported, so distinguish a
 		// missing cited document from a storage failure by probing History:
 		// a pending row with this digest means Find failed for another
-		// reason, and that error is worth propagating.
+		// reason, and that error is worth propagating. This probe stays on
+		// History because PendingByID is keyed by document ID, which is
+		// unknown when the by-digest Find has failed; it runs only on that
+		// error/not-found path, never on the monitored steady path below.
 		historyDocs, herr := st.monitor.History(ctx)
 		if herr != nil {
 			return nil, herr
@@ -80,18 +83,17 @@ func revisionOf(ctx context.Context, st *schemeState, candidate history.Candidat
 	if source != nil && !source.Canonical(cited.ID, cited.URL) {
 		return nil, nil
 	}
-	historyDocs, err := st.monitor.History(ctx)
+	pending, err := st.monitor.PendingByID(ctx, cited.ID)
 	if err != nil {
 		return nil, err
 	}
-	// History is rowid-ascending, so the last pending canonical row for this
-	// document is the latest readable text. Duplicate (presentation-only)
-	// and resolved rows are skipped: they carry no newer text.
+	// PendingByID is rowid-ascending and pending-only (metadata, no passage
+	// text), so the last canonical row for this document is the latest
+	// readable text. Duplicate (presentation-only) and resolved rows carry
+	// no newer text and are excluded by the query itself. This targeted
+	// probe replaces a full History scan on every review/approval.
 	latest := cited
-	for _, d := range historyDocs {
-		if d.ID != cited.ID || d.Status != monitor.Pending {
-			continue
-		}
+	for _, d := range pending {
 		if source != nil && !source.Canonical(d.ID, d.URL) {
 			continue
 		}

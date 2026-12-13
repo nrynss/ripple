@@ -182,6 +182,7 @@ func TestRevisionBlocksStaleApprovalAndRedraft(t *testing.T) {
 
 	// The revision is derived from the monitor database, so a restart (the
 	// draft restored without another model call) still shows and gates it.
+	models := o.models.Load()
 	s.Close()
 	a.Close()
 	a.db.Close()
@@ -190,6 +191,9 @@ func TestRevisionBlocksStaleApprovalAndRedraft(t *testing.T) {
 	if state := reviewOf(t, s, "/api/review"); state.Revision == nil || !state.Revision.Revised ||
 		state.Revision.CitedSHA256 != rev.CitedSHA256 || state.Revision.LatestSHA256 != rev.LatestSHA256 {
 		t.Fatalf("revision lost on restart: %+v", state.Revision)
+	}
+	if got := o.models.Load(); got != models {
+		t.Fatalf("model calls across restart: %d, want %d", got, models)
 	}
 	request(t, s, "alice", "POST", "/api/approve", "approve-restart", staleApproval, 409)
 
@@ -247,12 +251,30 @@ func TestRevisionIgnoresDecorationOnlyChange(t *testing.T) {
 func TestRevisionIgnoresUnrelatedRelease(t *testing.T) {
 	relaxLiveLimits(t)
 	o := &revisable{text: quote, other: "An unrelated release about trade and ports."}
-	_, s := openRevising(t, t.TempDir(), o)
+	a, s := openRevising(t, t.TempDir(), o)
 	draftRevisable(t, s, "one")
 	request(t, s, "alice", "POST", "/api/monitor", "check", "", 200)
 
 	o.setOther("An unrelated release about trade, ports and shipping lanes.")
 	request(t, s, "alice", "POST", "/api/monitor", "check2", "", 200)
+
+	// Positive control: the unrelated release's revision really was
+	// recorded, so its absence from the drafted release's warning is a
+	// real miss-avoidance, not a failed check.
+	docs, err := a.active().monitor.History(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unrelated []struct{ textSHA, text string }
+	for _, d := range docs {
+		if d.ID == "9999999" && d.Status == "pending" {
+			unrelated = append(unrelated, struct{ textSHA, text string }{d.TextSHA256, d.Text})
+		}
+	}
+	if len(unrelated) != 2 || unrelated[0].textSHA == unrelated[1].textSHA ||
+		unrelated[1].text != "An unrelated release about trade, ports and shipping lanes." {
+		t.Fatalf("unrelated revision not recorded: %+v", unrelated)
+	}
 
 	state := reviewOf(t, s, "/api/review")
 	if state.Revision == nil || state.Revision.Revised || state.Revision.ReleaseID != "2069177" {
@@ -261,6 +283,70 @@ func TestRevisionIgnoresUnrelatedRelease(t *testing.T) {
 	run := startRun(t, s, "run")
 	awaitRun(t, s, run.RunID)
 	request(t, s, "alice", "POST", "/api/approve", "approve", approveBody(t, state, run.RunID), 200)
+}
+
+// Restoring the originally cited text (as new page bytes with the same
+// extracted text) is the latest readable text again, so the warning clears
+// even though the latest byte digest differs from the cited one.
+func TestRevisionRestoredTextClearsWarning(t *testing.T) {
+	relaxLiveLimits(t)
+	o := &revisable{text: quote, other: "An unrelated release about trade and ports."}
+	_, s := openRevising(t, t.TempDir(), o)
+	draftRevisable(t, s, "one")
+	before := reviewOf(t, s, "/api/review")
+	if before.Revision == nil || before.Revision.Revised {
+		t.Fatalf("clean review revision: %+v", before.Revision)
+	}
+
+	o.setText(revisedQuote)
+	request(t, s, "alice", "POST", "/api/monitor", "check-revised", "", 200)
+	if state := reviewOf(t, s, "/api/review"); state.Revision == nil || !state.Revision.Revised {
+		t.Fatalf("revised review: %+v", state.Revision)
+	}
+
+	o.setText(quote)
+	request(t, s, "alice", "POST", "/api/monitor", "check-restored", "", 200)
+	restored := reviewOf(t, s, "/api/review")
+	if restored.Revision == nil || restored.Revision.Revised ||
+		restored.Revision.CitedTextSHA256 != restored.Revision.LatestTextSHA256 ||
+		restored.Revision.LatestSHA256 == restored.Revision.CitedSHA256 {
+		t.Fatalf("restored text still reads as revision: %+v", restored.Revision)
+	}
+	run := startRun(t, s, "run")
+	awaitRun(t, s, run.RunID)
+	request(t, s, "alice", "POST", "/api/approve", "approve", approveBody(t, restored, run.RunID), 200)
+}
+
+// A monitor storage failure must not fail review reads: the revision
+// warning is advisory, so /api/review still answers (with no revision info)
+// while approval, which recomputes the check directly, fails closed. The
+// replay workspace is used because its evidence verification reads the
+// archive, isolating the revision storage failure at the approval gate; in
+// live mode the same dropped table also (correctly) blocks evidence
+// verification, so approval would stop earlier with 409.
+func TestRevisionStorageErrorFailsClosedOnlyAtApproval(t *testing.T) {
+	a, s, stop := workspace(t, t.TempDir())
+	defer stop()
+	state := reviewOf(t, s, "/api/review")
+	if state.Revision == nil || state.Revision.Revised {
+		t.Fatalf("replay review revision: %+v", state.Revision)
+	}
+	run := startRun(t, s, "run")
+	awaitRun(t, s, run.RunID)
+	body := approveBody(t, state, run.RunID)
+
+	if _, err := a.db.Writer().ExecContext(t.Context(), `DROP TABLE monitored_documents`); err != nil {
+		t.Fatal(err)
+	}
+	raw := request(t, s, "alice", "GET", "/api/review", "", "", 200)
+	if strings.Contains(raw, `"revision"`) {
+		t.Fatalf("review reported a revision with monitor storage gone: %s", raw)
+	}
+	var afterState reviewState
+	if err := json.Unmarshal([]byte(raw), &afterState); err != nil || afterState.Revision != nil || afterState.Status != "pending" {
+		t.Fatalf("review after storage loss: %s %v", raw, err)
+	}
+	request(t, s, "alice", "POST", "/api/approve", "approve-storage", body, 503)
 }
 
 func TestReplayReviewReportsNoRevision(t *testing.T) {
