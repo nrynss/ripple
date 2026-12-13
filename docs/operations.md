@@ -21,6 +21,13 @@ Live lists each missing setting under **Unavailable** and keeps the rest of the
 workspace and `/health` running. It never shows replay data in place of a
 missing result.
 
+### Verify a public release
+
+In the live Inbox, choose **Verify via Wellknown** for a pending release.
+Ripple sends the public URL to the approved retrieval tool and checks a
+passage against the official archive. See [verified results and fallback
+behavior](discovery.md). The check is optional and never changes a draft.
+
 ### Draft a live amendment
 
 A live workspace starts without an amendment. On the Inbox screen, enter the PRID
