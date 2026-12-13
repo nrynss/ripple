@@ -6,9 +6,49 @@ its manifest, its data files and a small source adapter.
 
 [AB PM-JAY](../schemes/pmjay/scheme.json) and
 [Ireland GP Visit Card (children)](../schemes/ireland/scheme.json) are the
-registered schemes. Choosing between schemes in one workspace is still
-[planned](https://github.com/nrynss/ripple/issues/68); a workspace serves one
-scheme at a time.
+registered schemes. A workspace serves one active scheme at a time, and
+reviewers switch it at runtime; see below.
+
+## Choose a scheme in a workspace
+
+The app registers every scheme in `scheme.Builtin` and starts on PM-JAY,
+stored as the active scheme in the operations database (`workspace_scheme`).
+`POST /api/scheme` with `{"scheme":"<id>"}` switches the active scheme for
+the whole workspace; the web header selector calls it, the choice survives
+restarts, and the URL carries `?scheme=` so a reload restores it. A stored
+scheme a later build no longer registers falls back to the configured
+default, which is then overwritten — removing a scheme cannot strand the
+workspace. The workspace response reports the active `scheme`, `name`,
+`jurisdiction` and `evaluation_date`, plus the full `schemes` list in ID
+order.
+
+State is built once per scheme and retained in the process: its monitor,
+extractor, translator, amendment candidate, archive view and gaps. Only the
+active scheme polls its source or watches for extractions; switching stops
+the old scheme's poller and extraction context and starts the new one's.
+Work already running keeps the state it started with — a preview finishes
+against its own rows, and an extraction cut short ends interrupted with its
+saved draft retained for switch-back. There is no dual-live polling.
+
+Every `/api/*` request is bound to the scheme active at its entry. Clients
+may pin it with `?scheme=`; a request naming any other scheme is refused
+with `409 scheme mismatch: this workspace is serving <id>`, even when run
+and case IDs overlap. Storage is scoped the same way: `preview_owners` and
+`extractions` carry a `scheme` column (unique keys include it; workspace
+databases from before scheme selection were migrated with scheme `pmjay`,
+the only scheme such a workspace served), and runs, cases, approvals and
+outreach drafts are reachable only through a run owned under the active
+scheme. The monitor inbox shows only documents canonical for the active
+scheme's source. Checks, pending IDs and archived documents are scoped by
+mode and source before applying the inbox limit. The existing mode keys
+belong to PIB, the only source served by earlier workspaces. Other sources
+use the mode and listing URL. The public mode label stays unchanged.
+
+Assistant (MCP) tools resolve the active scheme on each call and label
+every result with it: `{"mode":…,"scheme":…,"result":…}`.
+`list_monitored_schemes` returns, sorted, the schemes with a retained
+amendment in this workspace. Cross-scheme run IDs are refused exactly as
+cross-reviewer ones are.
 
 ## Files
 

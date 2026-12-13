@@ -3,6 +3,8 @@ package history
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -236,7 +238,9 @@ func TestRejectStaleOrUnauthenticatedApproval(t *testing.T) {
 	if _, err := f.History.Seed(ctx, "other", old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
+	// Seeding another scheme advances main without touching this scheme's
+	// row, so it no longer stales the base; the failed run still refuses.
+	if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, impact.ErrUnverified) {
 		t.Fatal(err)
 	}
 	var n int
@@ -268,13 +272,11 @@ func TestRecoverIntentAfterUnrelatedCommit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if phase == "after-merge" {
-				f.assertActive(t, f.req.CandidateCommit)
-			} else {
-				f.assertActive(t, f.req.BaseCommit)
-				if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
-					t.Fatalf("retry stale approval: %v", err)
-				}
+			// An unrelated seed advances main without changing this scheme's
+			// row, so recovery merges and activates in both phases.
+			f.assertActive(t, f.req.CandidateCommit)
+			if _, err := f.Approve(ctx, f.reviewer, f.req); err != nil {
+				t.Fatalf("retry approval after unrelated commit: %v", err)
 			}
 			c, err := f.History.Propose(ctx, "other", base, next.Evidence["expansion"].SourceSHA256, next, tests)
 			if err != nil {
@@ -286,4 +288,129 @@ func TestRecoverIntentAfterUnrelatedCommit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rival returns a second reading of the same source beside the fixture
+// candidate: same base, different threshold, so both candidates exist before
+// either is approved.
+func (f *approvalFixture) rival(t *testing.T, base string, mutate func(*policy.Policy)) Candidate {
+	t.Helper()
+	_, next, tests := historyFixture(t)
+	mutate(&next)
+	c, err := f.History.Revise(t.Context(), "pmjay", base, next.Evidence["expansion"].SourceSHA256, next, tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func thresholdRival(next *policy.Policy) {
+	next.Expression.Children[1].Value = json.Number("71")
+}
+
+// effectiveRival differs from the fixture candidate only in its start date,
+// so the reviewed suite still passes for it (the threshold rival would fail
+// the case checks and could never be previewed, let alone approved).
+func effectiveRival(next *policy.Policy) {
+	next.EffectiveFrom = "2024-10-28"
+}
+
+// Same-scheme stale behaviour on the PREPARE path (approval.go): candidate
+// A is approved and advances main for pmjay; candidate B, proposed from the
+// old base before that approval, must then be refused with ErrStaleBase when
+// its approval is prepared. Only the propose path had this pinned before;
+// with the schemeUnchanged tolerance forced always-true, prepare would
+// instead record B's intent and merge it, so this test fails under that
+// mutant (verified in a throwaway copy, see the #68 remediation report).
+func TestPrepareStaleAfterSameSchemeApproval(t *testing.T) {
+	ctx := t.Context()
+	f := prepareFixture(t)
+	aReq := f.req
+	b := f.rival(t, aReq.BaseCommit, effectiveRival)
+
+	result, err := f.Approve(ctx, f.reviewer, aReq)
+	if err != nil || result.Status != "active" {
+		t.Fatalf("approve A: %+v %v", result, err)
+	}
+	f.assertActive(t, aReq.CandidateCommit)
+
+	f.preview(t, "run-two", b)
+	if _, err := f.Approve(ctx, f.reviewer, f.req); !errors.Is(err, ErrStaleBase) {
+		t.Fatalf("approve B on moved same-scheme base: %v", err)
+	}
+	f.assertActive(t, aReq.CandidateCommit)
+	if head, err := f.History.Head(ctx); err != nil || head != aReq.CandidateCommit {
+		t.Fatalf("main after stale B prepare: %s %v", head, err)
+	}
+	var n int
+	if err := f.DB.Reader().QueryRow("SELECT count(*) FROM approvals").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("stale B wrote an approval: %d %v", n, err)
+	}
+}
+
+// The other-scheme direction of the prepare tolerance, as its own clean
+// case: seeding another scheme advances main without touching this scheme's
+// row, so this scheme's approval still lands.
+func TestPrepareToleratesOtherSchemeAdvance(t *testing.T) {
+	ctx := t.Context()
+	f := prepareFixture(t)
+	old, _, _ := historyFixture(t)
+	if _, err := f.History.Seed(ctx, "other", old); err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.Approve(ctx, f.reviewer, f.req)
+	if err != nil || result.Status != "active" {
+		t.Fatalf("approve after other-scheme seed: %+v %v", result, err)
+	}
+	f.assertActive(t, f.req.CandidateCommit)
+}
+
+// Same-scheme stale behaviour on the MERGE/resume path (activation.go): an
+// intent for A exists, then main advances for pmjay by a rival candidate's
+// merge (the state another approval's merge leaves main in; a second
+// prepare is blocked by the pending-intent guard, so the rival merge is
+// applied directly, as an approval resume would). Reconcile must retire A
+// as stale without merging it and without moving the active pointer. With
+// the tolerance forced always-true, merge would instead merge A onto the
+// advanced main (moving or conflicting main), failing the head/status
+// assertions below.
+func TestMergeStaleAfterSameSchemeAdvance(t *testing.T) {
+	ctx := t.Context()
+	f := prepareFixture(t)
+	aReq := f.req
+	if err := f.prepare(ctx, f.reviewer, aReq); err != nil {
+		t.Fatal(err)
+	}
+	f.assertActive(t, aReq.BaseCommit)
+
+	b := f.rival(t, aReq.BaseCommit, thresholdRival)
+	if err := f.History.onMain(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "SELECT dolt_merge(?)", b.Branch)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	headBefore, err := f.History.Head(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if headBefore == aReq.BaseCommit {
+		t.Fatal("rival merge did not advance main")
+	}
+
+	if err := f.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.assertActive(t, aReq.BaseCommit)
+	if head, err := f.History.Head(ctx); err != nil || head != headBefore {
+		t.Fatalf("stale intent merged anyway: head %s, want %s (%v)", head, headBefore, err)
+	}
+	var status string
+	if err := f.DB.Reader().QueryRow("SELECT status FROM approvals WHERE id=?", aReq.CandidateCommit).Scan(&status); err != nil || status != "stale" {
+		t.Fatalf("intent status %q (%v), want stale", status, err)
+	}
+	if _, err := f.Approve(ctx, f.reviewer, aReq); !errors.Is(err, ErrStaleBase) {
+		t.Fatalf("retry stale approval: %v", err)
+	}
+	f.assertActive(t, aReq.BaseCommit)
 }

@@ -143,8 +143,8 @@ func TestLiveAssistantExplainsGaps(t *testing.T) {
 		args map[string]string
 		want string
 	}{
-		"list_monitored_schemes":  {nil, `{"mode":"live","result":[]}`},
-		"list_pending_amendments": {nil, `{"mode":"live","result":[]}`},
+		"list_monitored_schemes":  {nil, `{"mode":"live","scheme":"pmjay","result":[]}`},
+		"list_pending_amendments": {nil, `{"mode":"live","scheme":"pmjay","result":[]}`},
 		"check_for_updates":       {nil, "live workspace: the official source could not be checked"},
 		"get_amendment_diff":      {nil, none},
 		"get_impact_preview":      {nil, none},

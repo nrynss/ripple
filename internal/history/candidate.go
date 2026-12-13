@@ -83,6 +83,28 @@ func head(ctx context.Context, tx *sql.Tx, branch string) (string, error) {
 	return hash, nil
 }
 
+// schemeUnchanged reports whether main's row for one scheme still equals its
+// row at base. Another scheme may advance main (seeding or approving its own
+// amendment) without touching this scheme's row; that alone must not stale a
+// candidate whose own base content is intact. A change to this scheme's row
+// since base still stales it. The transaction must be on main.
+func schemeUnchanged(ctx context.Context, tx *sql.Tx, scheme, base string) (bool, error) {
+	var nowPolicy, nowFixtures, basePolicy, baseFixtures []byte
+	if err := tx.QueryRowContext(ctx, "SELECT policy_json,fixtures_json FROM policies WHERE scheme=?", scheme).Scan(&nowPolicy, &nowFixtures); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT policy_json,fixtures_json FROM dolt_history_policies WHERE commit_hash=? AND scheme=?", base, scheme).Scan(&basePolicy, &baseFixtures); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return bytes.Equal(nowPolicy, basePolicy) && bytes.Equal(nowFixtures, baseFixtures), nil
+}
+
 // Head returns the approved revision used to bind a proposal.
 func (s *Store) Head(ctx context.Context) (string, error) {
 	var hash string
@@ -180,7 +202,13 @@ func (s *Store) propose(ctx context.Context, scheme, base, sourceSHA256 string, 
 				return err
 			}
 			if current != base {
-				return ErrStaleBase
+				unchanged, err := schemeUnchanged(ctx, tx, scheme, base)
+				if err != nil {
+					return err
+				}
+				if !unchanged {
+					return ErrStaleBase
+				}
 			}
 			if _, err = tx.ExecContext(ctx, "SELECT dolt_branch(?,?)", branch, base); err != nil {
 				return err

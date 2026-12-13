@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -41,38 +42,87 @@ type Config struct {
 	// Mode is ModeReplay or ModeLive and has no default.
 	Mode string
 	Live Live
-	// Scheme comes from a scheme.Registry and has no default.
-	Scheme scheme.Scheme
+	// Scheme comes from a scheme.Registry and has no default. It is the
+	// initial active scheme. When Schemes is empty the workspace serves
+	// Scheme alone, exactly as a single-scheme workspace always has. When
+	// Schemes is non-empty, Scheme must be one of its members.
+	Scheme  scheme.Scheme
+	Schemes scheme.Registry
+}
+
+// schemeState is every scheme-bound piece of workspace state. A built state
+// is retained for the life of the process so switching back restores its
+// amendment, monitor and drafts without rebuilding. Switching never mutates
+// a built state; handlers and jobs capture the state active at their start.
+// extractionContext couples an extraction context with its cancel func so
+// the pair is published atomically: a switch-back can freshen it while an
+// older extraction still runs against the context it captured at start.
+type extractionContext struct {
+	ctx  context.Context
+	stop context.CancelFunc
+}
+
+type schemeState struct {
+	owner      *API
+	scheme     scheme.Scheme
+	monitor    *monitor.Monitor
+	extractor  agent.Client
+	translator outreach.Translator
+	amendment  atomic.Pointer[amendment]
+	archive    documents.Archive
+	gaps       []Gap
+	// watch and extractionCtx are replaced on every (re)activation. Requests
+	// bound to this state read them concurrently with a switch, so they are
+	// published atomically and only switched before the state is (re)published
+	// as active (see activateState).
+	watch         atomic.Pointer[watcher]
+	stopPoll      func()
+	extractionCtx atomic.Pointer[extractionContext]
+	restored      bool // live extraction restore has run for this state
 }
 
 type API struct {
-	mode           string
-	gapsMu         sync.Mutex // approval can hold mu for a long time
-	gaps           []Gap
-	sandbox        sandbox.Provider
-	stopRecovery   context.CancelFunc
-	recheck        chan struct{}
+	mode      string
+	root      context.Context
+	directory string
+	live      Live
+	registry  scheme.Registry
+	states    map[string]*schemeState
+	statesMu  sync.RWMutex
+	activePtr atomic.Pointer[schemeState]
+	switchMu  sync.Mutex
+
+	gapsMu       sync.Mutex // guards gaps and sandboxGap; approval can hold mu for a long time
+	gaps         []Gap      // sandbox gap mirror, kept for existing in-package tests
+	sandboxGap   string     // API-level sandbox reason, "" when offered
+	sandbox      sandbox.Provider
+	stopRecovery context.CancelFunc
+	recheck      chan struct{}
+	assistant    http.Handler
+	tenant       string
+	reviewers    map[string]string
+	db           *sqlite.DB
+	history      *history.Store
+	verification verification
+	evaluator    []byte
+	runner       *impact.Runner
+	records      *records
+	jobs         *job.Runner
+	mu           sync.Mutex
+	closed       bool
+
+	// Mirrors of the active state, refreshed on activation for existing
+	// in-package tests. Handlers and jobs never read these; they capture
+	// the bound *schemeState instead.
+	scheme         scheme.Scheme
+	monitor        *monitor.Monitor
 	extractor      agent.Client
+	translator     outreach.Translator
 	archive        documents.Archive
+	amendment      *atomic.Pointer[amendment]
 	extraction     context.Context
 	stopExtraction context.CancelFunc
-	translator     outreach.Translator
-	assistant      http.Handler
-	tenant         string
-	reviewers      map[string]string
-	db             *sqlite.DB
-	history        *history.Store
-	monitor        *monitor.Monitor
-	watch          watcher
-	verification   verification
-	amendment      atomic.Pointer[amendment]
-	evaluator      []byte
-	scheme         scheme.Scheme
-	runner         *impact.Runner
-	records        *records
-	jobs           *job.Runner
-	mu             sync.Mutex
-	closed         bool
+	watch          *watcher
 }
 
 var token = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
@@ -81,8 +131,33 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if !token.MatchString(c.Tenant) || len(c.Reviewers) == 0 || len(c.Evaluator) == 0 || len(c.Evaluator) > evalrun.MaxBytes || c.DB == nil || c.History == nil {
 		return nil, errors.New("invalid workspace configuration")
 	}
-	if c.Scheme.ID == "" || c.Scheme.Adapter == nil {
-		return nil, errors.New("a scheme with a source adapter is required")
+	registry := c.Schemes
+	// defaultScheme is the initial active scheme. In multi-scheme mode it is
+	// resolved from the registry by Config.Scheme's ID alone: the configured
+	// copy may carry stale or mutated bytes (name, manifest, adapter), and
+	// the registry's reviewed copy is the one the workspace must serve. An
+	// unknown ID is still an error. In legacy single-scheme mode there is no
+	// registry to resolve from, so the configured copy is the scheme.
+	defaultScheme := c.Scheme
+	if len(registry.List()) == 0 {
+		if c.Scheme.ID == "" || c.Scheme.Adapter == nil {
+			return nil, errors.New("a scheme with a source adapter is required")
+		}
+		var err error
+		if registry, err = scheme.NewRegistry(c.Scheme); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, s := range registry.List() {
+			if s.Adapter == nil {
+				return nil, errors.New("a scheme with a source adapter is required")
+			}
+		}
+		resolved, err := registry.Get(c.Scheme.ID)
+		if err != nil {
+			return nil, errors.New("the default scheme is not in the registry")
+		}
+		defaultScheme = resolved
 	}
 	if c.Mode != ModeReplay && c.Mode != ModeLive {
 		return nil, errors.New("mode must be replay or live")
@@ -96,13 +171,18 @@ func Open(ctx context.Context, c Config) (*API, error) {
 		}
 	}
 	// Check the whole configuration before binding the data directory.
-	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, scheme: c.Scheme, runner: &impact.Runner{DB: c.DB}}
-	c.History.Trust(c.Scheme.ID, c.Scheme.SuiteSHA256)
+	a := &API{mode: c.Mode, gaps: []Gap{}, tenant: c.Tenant, reviewers: maps.Clone(c.Reviewers), db: c.DB, history: c.History, evaluator: c.Evaluator, scheme: defaultScheme, runner: &impact.Runner{DB: c.DB}, root: ctx, directory: c.Directory, live: c.Live, registry: registry, states: map[string]*schemeState{}}
 	if err := a.configureMCP(c.MCPTokens); err != nil {
 		return nil, err
 	}
 	if _, err := c.DB.Writer().ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspace_tenant (singleton INTEGER PRIMARY KEY CHECK(singleton=1),tenant TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS preview_owners (id TEXT PRIMARY KEY NOT NULL,tenant TEXT NOT NULL,reviewer TEXT NOT NULL,request_key TEXT NOT NULL,UNIQUE(tenant,reviewer,request_key));`); err != nil {
+ CREATE TABLE IF NOT EXISTS workspace_scheme (singleton INTEGER PRIMARY KEY CHECK(singleton=1),scheme TEXT NOT NULL);`); err != nil {
+		return nil, err
+	}
+	if err := migratePreviewOwners(ctx, c.DB); err != nil {
+		return nil, err
+	}
+	if err := migrateExtractions(ctx, c.DB); err != nil {
 		return nil, err
 	}
 	if err := bindMode(ctx, c); err != nil {
@@ -118,29 +198,53 @@ func Open(ctx context.Context, c Config) (*API, error) {
 	if err := outreach.Init(ctx, c.DB); err != nil {
 		return nil, err
 	}
-	prepare := func() error { return a.prepareLive(ctx, c.Directory, c.Live) }
-	if c.Mode == ModeReplay {
-		prepare = func() error { return a.prepareReplay(ctx, c.Directory) }
-	}
-	if err := prepare(); err != nil {
+	// The persisted active scheme wins when this build still registers it.
+	// A stored scheme this build no longer registers falls back to the
+	// configured default (already resolved from the registry above), which
+	// activation below overwrites: downgrade tolerance, so removing a
+	// scheme cannot strand the workspace.
+	initial := defaultScheme
+	var stored string
+	err := c.DB.Reader().QueryRowContext(ctx, "SELECT scheme FROM workspace_scheme").Scan(&stored)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	if stored != "" {
+		if s, gerr := registry.Get(stored); gerr == nil {
+			initial = s
+		}
+	}
+	if c.Mode == ModeReplay {
+		a.runner.Provider = &impact.ReplayProvider{}
+		if err := a.runner.Recover(ctx); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := a.setupSandbox(ctx, c.Live); err != nil {
+			return nil, err
+		}
+	}
+	st, err := a.buildState(ctx, initial)
+	if err != nil {
+		return nil, err
+	}
+	a.states[initial.ID] = st
 	store, err := sqlitestore.Open(ctx, sqlitestore.Config{DB: c.DB})
 	if err != nil {
 		return nil, err
 	}
-	a.records = &records{Store: store, mode: a.mode, broker: stream.New(stream.Config{})}
+	a.records = &records{Store: store, mode: a.mode, broker: stream.New(stream.Config{}), db: c.DB}
 	a.jobs, err = job.Open(ctx, job.Config{Broker: stream.New(stream.Config{}), Store: a.records})
 	if err != nil {
 		return nil, err
 	}
-	if c.Mode == ModeLive {
-		if err := a.openExtraction(ctx); err != nil {
-			return nil, err
-		}
+	if _, err := c.DB.Writer().ExecContext(ctx, `INSERT OR REPLACE INTO workspace_scheme VALUES(1,?)`, initial.ID); err != nil {
+		return nil, err
+	}
+	if err := a.activateState(st); err != nil {
+		return nil, err
 	}
 	a.recoverSandbox(ctx)
-	a.startMonitoring(ctx, c.Live.PollEvery)
 	return a, nil
 }
 
@@ -149,14 +253,23 @@ func (a *API) Close() {
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
-	if a.stopExtraction != nil {
-		a.stopExtraction()
+	a.switchMu.Lock()
+	a.statesMu.RLock()
+	states := make([]*schemeState, 0, len(a.states))
+	for _, st := range a.states {
+		states = append(states, st)
 	}
+	a.statesMu.RUnlock()
+	for _, st := range states {
+		a.deactivateState(st)
+	}
+	a.switchMu.Unlock()
 	if a.stopRecovery != nil {
 		a.stopRecovery()
 	}
-	a.stopMonitoring()
-	a.records.active.Wait()
+	if a.records != nil {
+		a.records.active.Wait()
+	}
 }
 
 func respond(w http.ResponseWriter, status int, v any) {
@@ -175,6 +288,7 @@ func handle(m *http.ServeMux, pattern string, h endpoint) {
 func (a *API) routes() *http.ServeMux {
 	m := http.NewServeMux()
 	handle(m, "GET /api/workspace", a.workspace)
+	handle(m, "POST /api/scheme", a.switchScheme)
 	handle(m, "GET /api/review", a.review)
 	handle(m, "GET /api/impact", a.impactSummary)
 	handle(m, "GET /api/runs/{id}/cases/{case}", a.caseDetail)
@@ -188,14 +302,22 @@ func (a *API) routes() *http.ServeMux {
 	handle(m, "GET /api/amendments", a.extractions)
 	handle(m, "POST /api/amendments", a.extract)
 	handle(m, "GET /api/diff", func(w http.ResponseWriter, r *http.Request, _ Reviewer) {
-		if !a.hasAmendment() {
+		st, ok := a.boundState(w, r)
+		if !ok {
+			return
+		}
+		if !st.hasAmendment() {
 			http.Error(w, noAmendment.Error(), 404)
 			return
 		}
-		respond(w, 200, a.current())
+		respond(w, 200, st.current())
 	})
 	handle(m, "POST /api/runs", func(w http.ResponseWriter, r *http.Request, u Reviewer) {
-		id, err := a.start(r.Context(), u, r.Header.Get("Idempotency-Key"))
+		st, ok := a.boundState(w, r)
+		if !ok {
+			return
+		}
+		id, err := a.start(r.Context(), st, u, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			message := "preview unavailable"
 			if gap, ok := errors.AsType[mcp.Unavailable](err); ok {

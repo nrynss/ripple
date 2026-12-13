@@ -168,7 +168,7 @@ func (m *Monitor) save(ctx context.Context, c Check) error {
  ON CONFLICT(mode) DO UPDATE SET started_at=excluded.started_at,finished_at=excluded.finished_at,outcome=excluded.outcome,
  listed=excluded.listed,found=excluded.found,failed=excluded.failed,remaining=excluded.remaining,
  succeeded_at=CASE excluded.succeeded_at WHEN '' THEN succeeded_at ELSE excluded.succeeded_at END`,
-		m.mode, stamp(c.StartedAt), stamp(c.FinishedAt), stamp(c.SucceededAt), c.Outcome, c.Listed, c.Found, c.Failed, c.Remaining)
+		m.scope(), stamp(c.StartedAt), stamp(c.FinishedAt), stamp(c.SucceededAt), c.Outcome, c.Listed, c.Found, c.Failed, c.Remaining)
 	return err
 }
 
@@ -176,7 +176,7 @@ func (m *Monitor) save(ctx context.Context, c Check) error {
 func (m *Monitor) LastCheck(ctx context.Context) (*Check, error) {
 	var c Check
 	var started, finished, succeeded string
-	err := m.db.Reader().QueryRowContext(ctx, `SELECT started_at,finished_at,succeeded_at,outcome,listed,found,failed,remaining FROM monitor_checks WHERE mode=?`, m.mode).
+	err := m.db.Reader().QueryRowContext(ctx, `SELECT started_at,finished_at,succeeded_at,outcome,listed,found,failed,remaining FROM monitor_checks WHERE mode=?`, m.scope()).
 		Scan(&started, &finished, &succeeded, &c.Outcome, &c.Listed, &c.Found, &c.Failed, &c.Remaining)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -201,7 +201,7 @@ func (m *Monitor) LastCheck(ctx context.Context) (*Check, error) {
 // resume settles a check cut off by a crash and keeps the live rate limit
 // across restarts, so a restart loop cannot flood the source.
 func (m *Monitor) resume(ctx context.Context) error {
-	if _, err := m.db.Writer().ExecContext(ctx, `UPDATE monitor_checks SET outcome=? WHERE mode=? AND outcome=?`, Interrupted, m.mode, Running); err != nil {
+	if _, err := m.db.Writer().ExecContext(ctx, `UPDATE monitor_checks SET outcome=? WHERE mode=? AND outcome=?`, Interrupted, m.scope(), Running); err != nil {
 		return err
 	}
 	c, err := m.LastCheck(ctx)
@@ -230,14 +230,14 @@ func (m *Monitor) carry(ctx context.Context, ids []string) ([]string, error) {
 	now := m.clock()
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO monitor_pending SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM monitored_documents WHERE mode=? AND document_id=?)
- ON CONFLICT(mode,document_id) DO UPDATE SET listed_at=excluded.listed_at`, m.mode, id, now.UTC().Format(time.RFC3339), m.mode, id); err != nil {
+ ON CONFLICT(mode,document_id) DO UPDATE SET listed_at=excluded.listed_at`, m.scope(), id, now.UTC().Format(time.RFC3339), m.scope(), id); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND listed_at<?`, m.mode, now.Add(-keepPending).UTC().Format(time.RFC3339)); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND listed_at<?`, m.scope(), now.Add(-keepPending).UTC().Format(time.RFC3339)); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT document_id FROM monitor_pending WHERE mode=? ORDER BY rowid`, m.mode)
+	rows, err := tx.QueryContext(ctx, `SELECT document_id FROM monitor_pending WHERE mode=? ORDER BY rowid`, m.scope())
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (m *Monitor) due(ctx context.Context, ids []string) ([]string, error) {
 		}
 		var checked string
 		err := m.db.Reader().QueryRowContext(ctx, `SELECT s.checked_at FROM monitor_state s JOIN monitored_documents d
- ON d.mode=? AND d.document_id=? AND d.sha256=s.document_sha256 AND d.passage<>'' WHERE s.source_url=?`, m.mode, id, m.key(url)).Scan(&checked)
+ ON d.mode=? AND d.document_id=? AND d.sha256=s.document_sha256 AND d.passage<>'' WHERE s.source_url=?`, m.scope(), id, m.key(url)).Scan(&checked)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}

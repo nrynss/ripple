@@ -191,11 +191,19 @@ func (a *Activator) prepare(ctx context.Context, r Reviewer, req ApprovalRequest
 			return err
 		}
 		if main != req.BaseCommit {
-			return ErrStaleBase
+			// Another scheme advancing main stales this candidate only when
+			// it changed this scheme's own row since the base.
+			unchanged, err := schemeUnchanged(ctx, history, parts[1], req.BaseCommit)
+			if err != nil {
+				return err
+			}
+			if !unchanged {
+				return ErrStaleBase
+			}
 		}
 		var pending int
 		if err := ops.QueryRowContext(ctx, `SELECT COUNT(*) FROM approvals a JOIN activation_intents i ON i.approval_id=a.id
- WHERE a.status='intent' OR (a.status='scheduled' AND i.scheme=?)`, parts[1]).Scan(&pending); err != nil {
+ WHERE a.status IN ('intent','scheduled') AND i.scheme=?`, parts[1]).Scan(&pending); err != nil {
 			return err
 		}
 		if pending != 0 {

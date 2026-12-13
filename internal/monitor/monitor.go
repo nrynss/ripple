@@ -131,6 +131,18 @@ func (m *Monitor) Source() Source {
 
 func (m *Monitor) key(target string) string { return m.mode + " " + target }
 
+// scope is the storage key for checks, pending IDs and archived documents.
+// Before scheme selection only PIB had a workspace, so keep its original
+// keys (including rate limits and unread IDs) without rewriting any rows.
+// Use the listing identity for other sources, as we do for listing cursors.
+// Document.Mode stays the public Live or Historical value.
+func (m *Monitor) scope() string {
+	if m.source.Listing() == PIB.Listing() {
+		return m.mode
+	}
+	return m.key(m.source.Listing())
+}
+
 // PIB sends the unquoted placeholder XXXXXXXX as the ETag of every page. It
 // identifies nothing, and a cache honouring it would hide every later change.
 var validETag = regexp.MustCompile(`^(W/)?"[!#-~]+"$`)
@@ -232,7 +244,7 @@ func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 		return m.record(ctx, changes, Document{ID: "listing", URL: m.source.Listing(), SHA256: digest, Status: Review})
 	}
 	c.Listed = len(ids)
-	if _, err := m.db.Writer().ExecContext(ctx, resolve, m.mode, "listing"); err != nil {
+	if _, err := m.db.Writer().ExecContext(ctx, resolve, m.scope(), "listing"); err != nil {
 		return nil, err
 	}
 	if ids, err = m.carry(ctx, ids); err != nil {
@@ -330,11 +342,11 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 	if d.Status == Review {
 		latest = `SELECT ? AND EXISTS(SELECT 1 FROM monitored_documents WHERE mode=? AND document_id=? AND passage='' AND status<>'resolved')`
 		digest = "1"
-	} else if _, err = tx.ExecContext(ctx, resolve, d.Mode, d.ID); err != nil {
+	} else if _, err = tx.ExecContext(ctx, resolve, m.scope(), d.ID); err != nil {
 		return changes, err
 	}
 	var known bool
-	err = tx.QueryRowContext(ctx, latest, digest, d.Mode, d.ID).Scan(&known)
+	err = tx.QueryRowContext(ctx, latest, digest, m.scope(), d.ID).Scan(&known)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return changes, err
 	}
@@ -346,7 +358,7 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 		// readable text, which is pending again and keeps its first sighting.
 		var first string
 		var readable bool
-		err = tx.QueryRowContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?) RETURNING discovered_at,passage<>''`, d.Mode, d.ID, d.SHA256, d.Status == Pending).Scan(&first, &readable)
+		err = tx.QueryRowContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?) RETURNING discovered_at,passage<>''`, m.scope(), d.ID, d.SHA256, d.Status == Pending).Scan(&first, &readable)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return changes, err
 		}
@@ -357,7 +369,7 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
-		d.Mode, d.ID, d.URL, d.SHA256, d.TextSHA256, d.Text, d.PublishedAt.Format(time.RFC3339Nano), d.DiscoveredAt.Format(time.RFC3339Nano), d.Status)
+		m.scope(), d.ID, d.URL, d.SHA256, d.TextSHA256, d.Text, d.PublishedAt.Format(time.RFC3339Nano), d.DiscoveredAt.Format(time.RFC3339Nano), d.Status)
 	if err != nil {
 		return changes, err
 	}
@@ -367,7 +379,7 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 	} else if n == 0 {
 		known = true
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND document_id=?`, d.Mode, d.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND document_id=?`, m.scope(), d.ID); err != nil {
 		return changes, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -381,7 +393,7 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 
 // History includes all distinct source bytes, including presentation-only changes.
 func (m *Monitor) History(ctx context.Context) ([]Document, error) {
-	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status FROM monitored_documents WHERE mode=? ORDER BY rowid`, m.mode)
+	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status FROM monitored_documents WHERE mode=? ORDER BY rowid`, m.scope())
 }
 
 func (m *Monitor) list(ctx context.Context, query string, args ...any) ([]Document, error) {
@@ -413,7 +425,7 @@ func (m *Monitor) list(ctx context.Context, query string, args ...any) ([]Docume
 // is cut to its opening, since a live inbox gains many releases each day.
 func (m *Monitor) Recent(ctx context.Context, limit int) ([]Document, error) {
 	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,substr(passage,1,200),published_at,discovered_at,status
- FROM monitored_documents WHERE mode=? AND status NOT IN ('duplicate','resolved') ORDER BY rowid DESC LIMIT ?`, m.mode, limit)
+ FROM monitored_documents WHERE mode=? AND status NOT IN ('duplicate','resolved') ORDER BY rowid DESC LIMIT ?`, m.scope(), limit)
 }
 
 // Poll checks immediately, then periodically until cancellation. A check that

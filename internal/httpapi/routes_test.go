@@ -130,7 +130,7 @@ func TestScopedReplay(t *testing.T) {
 	if err := a.records.Create(t.Context(), interrupted); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.Writer().Exec("INSERT INTO preview_owners VALUES ('orphan','tenant','bob','key')"); err != nil {
+	if _, err := a.db.Writer().Exec("INSERT INTO preview_owners(id,tenant,reviewer,request_key,scheme) VALUES ('orphan','tenant','bob','key','pmjay')"); err != nil {
 		t.Fatal(err)
 	}
 	closeFirst()

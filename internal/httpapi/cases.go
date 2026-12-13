@@ -14,7 +14,9 @@ import (
 	"github.com/nrynss/ripple/internal/policy"
 )
 
-func (a *API) activeRun(ctx context.Context) (string, error) { return a.activeRunOf(ctx, a.current()) }
+func (a *API) activeRun(ctx context.Context, st *schemeState) (string, error) {
+	return a.activeRunOf(ctx, st.current())
+}
 
 func (a *API) activeRunOf(ctx context.Context, c history.Candidate) (string, error) {
 	var id string
@@ -34,7 +36,11 @@ type impactView struct {
 // Prefer the approved run, even if the reviewer launched another preview.
 // An approval never grants access to a different reviewer's preview.
 func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) {
-	view, err := a.impactFor(r.Context(), u)
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
+	view, err := a.impactFor(r.Context(), st, u)
 	if errors.Is(err, noAmendment) {
 		http.Error(w, noAmendment.Error(), 404)
 		return
@@ -50,28 +56,28 @@ func (a *API) impactSummary(w http.ResponseWriter, r *http.Request, u Reviewer) 
 	respond(w, 200, view)
 }
 
-func (a *API) impactFor(ctx context.Context, u Reviewer) (impactView, error) {
-	if !a.hasAmendment() {
+func (a *API) impactFor(ctx context.Context, st *schemeState, u Reviewer) (impactView, error) {
+	if !st.hasAmendment() {
 		return impactView{}, noAmendment
 	}
-	active, err := a.activeRun(ctx)
+	active, err := a.activeRun(ctx, st)
 	if err != nil {
 		return impactView{}, errors.New("unavailable")
 	}
 	id := active
 	if id == "" {
-		state, err := a.reviewState(ctx, u)
+		state, err := a.reviewState(ctx, st, u)
 		if err != nil {
 			return impactView{}, errors.New("unavailable")
 		}
 		id = state.Latest
 	}
-	snap, err := a.ownedRun(ctx, u, id)
+	snap, err := a.ownedRun(ctx, st, u, id)
 	if err != nil || snap.Status != "done" {
 		return impactView{}, nil
 	}
 	m, err := impact.LoadForDisplay(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != a.current().CandidateCommit || m.DatasetSHA256 != digest(a.scheme.Cases) {
+	if err != nil || m.CandidateCommit != st.current().CandidateCommit || m.DatasetSHA256 != digest(st.scheme.Cases) {
 		return impactView{}, impact.ErrUnverified
 	}
 	comparison := m.Report.Comparison
@@ -97,7 +103,11 @@ type caseView struct {
 }
 
 func (a *API) caseDetail(w http.ResponseWriter, r *http.Request, u Reviewer) {
-	view, err := a.caseFor(r.Context(), u, r.PathValue("id"), r.PathValue("case"))
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
+	view, err := a.caseFor(r.Context(), st, u, r.PathValue("id"), r.PathValue("case"))
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -111,14 +121,14 @@ func (a *API) caseDetail(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	}
 	respond(w, 200, view)
 }
-func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseView, error) {
-	current := a.current() // one draft throughout, even if it is replaced
-	snap, err := a.ownedRun(ctx, u, id)
+func (a *API) caseFor(ctx context.Context, st *schemeState, u Reviewer, id, caseID string) (caseView, error) {
+	current := st.current() // one draft throughout, even if it is replaced
+	snap, err := a.ownedRun(ctx, st, u, id)
 	if err != nil || snap.Status != "done" {
 		return caseView{}, sql.ErrNoRows
 	}
 	m, err := impact.LoadForDisplay(ctx, a.db, id)
-	if err != nil || m.CandidateCommit != current.CandidateCommit || m.DatasetSHA256 != digest(a.scheme.Cases) {
+	if err != nil || m.CandidateCommit != current.CandidateCommit || m.DatasetSHA256 != digest(st.scheme.Cases) {
 		return caseView{}, impact.ErrUnverified
 	}
 	active, err := a.activeRunOf(ctx, current)
@@ -129,7 +139,7 @@ func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseV
 		ID    string
 		Birth *string `json:"date_of_birth"`
 	}
-	if json.Unmarshal(a.scheme.Cases, &cases) != nil {
+	if json.Unmarshal(st.scheme.Cases, &cases) != nil {
 		return caseView{}, errors.New("unavailable")
 	}
 	for i, c := range m.Report.Comparison.Changes {
@@ -160,9 +170,13 @@ func (a *API) caseFor(ctx context.Context, u Reviewer, id, caseID string) (caseV
 }
 
 func (a *API) clearHold(w http.ResponseWriter, r *http.Request, u Reviewer) {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	id, caseID := r.PathValue("id"), r.PathValue("case")
-	if _, err := a.ownedRun(ctx, u, id); err != nil {
+	if _, err := a.ownedRun(ctx, st, u, id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -175,7 +189,7 @@ func (a *API) clearHold(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		http.Error(w, "invalid clearance", 400)
 		return
 	}
-	active, err := a.activeRun(ctx)
+	active, err := a.activeRun(ctx, st)
 	if err != nil || active != id || impact.ClearHold(ctx, a.db, id, caseID, u.ID, req.Reason) != nil {
 		http.Error(w, "hold cannot be cleared", 409)
 		return

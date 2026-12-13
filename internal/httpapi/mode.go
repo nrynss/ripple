@@ -44,10 +44,15 @@ type Gap struct {
 }
 
 type workspaceView struct {
-	Mode        string `json:"mode"`
-	Amendment   bool   `json:"amendment"`
-	Approved    bool   `json:"approved"`
-	Unavailable []Gap  `json:"unavailable"`
+	Mode           string       `json:"mode"`
+	Scheme         string       `json:"scheme"`
+	Name           string       `json:"name"`
+	Jurisdiction   string       `json:"jurisdiction"`
+	EvaluationDate string       `json:"evaluation_date"`
+	Schemes        []schemeInfo `json:"schemes"`
+	Amendment      bool         `json:"amendment"`
+	Approved       bool         `json:"approved"`
+	Unavailable    []Gap        `json:"unavailable"`
 }
 
 const noAmendment = mcp.Unavailable("no reviewed amendment in this workspace")
@@ -91,25 +96,12 @@ func bindMode(ctx context.Context, c Config) error {
 	return nil
 }
 
-func (a *API) lacks(capability, reason string) {
-	a.gaps = append(a.gaps, Gap{capability, reason})
-}
-
-// prepareLive selects the real providers. It makes no model call and creates
-// no sandbox. A missing setting leaves that capability unavailable.
-func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
-	var err error
-	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport, Limits: liveLimits, Source: a.scheme.Source()})
-	if err != nil {
-		return err
-	}
-	a.archive = documents.Archive(dir)
+// setupSandbox selects the live sandbox provider once for the workspace. It
+// makes no provider call and creates no sandbox. A missing or invalid
+// setting leaves the sandbox unavailable, reported through the sandbox gap
+// merged into every scheme's workspace view.
+func (a *API) setupSandbox(ctx context.Context, c Live) error {
 	a.verification.check = discovery.Resolver{Transport: c.Transport}.VerifyRelease
-	if strings.TrimSpace(c.OpenCodeAPIKey) == "" {
-		a.lacks("extraction", "OPENCODE_API_KEY is not configured")
-	} else {
-		a.extractor = agent.Client{Instructions: a.scheme.Instructions(), LiveUseVerified: true, APIKey: c.OpenCodeAPIKey, Transport: c.Transport, Archive: documents.Archive(dir)}
-	}
 	if strings.TrimSpace(c.Sandcovery.APIKey) == "" {
 		var pending int
 		if err := a.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE cleanup_status IN ('pending','unknown')`).Scan(&pending); err != nil {
@@ -119,13 +111,35 @@ func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 		if pending != 0 {
 			reason += ", and an earlier sandbox could not be confirmed as removed"
 		}
-		a.lacks("sandbox", reason)
-	} else if provider, err := impact.NewSandcoveryProvider(c.Sandcovery); err != nil {
-		a.lacks("sandbox", "Sandcovery settings are invalid")
-	} else {
-		a.sandbox = provider
+		a.setSandboxGap(reason)
+		return nil
 	}
-	a.translator = outreach.Live(a.scheme.Templates, c.Transport)
+	provider, err := impact.NewSandcoveryProvider(c.Sandcovery)
+	if err != nil {
+		a.setSandboxGap("Sandcovery settings are invalid")
+		return nil
+	}
+	a.sandbox = provider
+	return nil
+}
+
+// prepareLive builds one scheme's live providers. It makes no model call and
+// creates no sandbox. A missing model key leaves extraction unavailable for
+// this scheme only.
+func (a *API) prepareLive(ctx context.Context, st *schemeState) error {
+	c := a.live
+	var err error
+	st.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: a.directory, Transport: c.Transport, Limits: liveLimits, Source: st.scheme.Source()})
+	if err != nil {
+		return err
+	}
+	st.archive = documents.Archive(a.directory)
+	if strings.TrimSpace(c.OpenCodeAPIKey) == "" {
+		st.lacks("extraction", "OPENCODE_API_KEY is not configured")
+	} else {
+		st.extractor = agent.Client{Instructions: st.scheme.Instructions(), LiveUseVerified: true, APIKey: c.OpenCodeAPIKey, Transport: c.Transport, Archive: documents.Archive(a.directory)}
+	}
+	st.translator = outreach.Live(st.scheme.Templates, c.Transport)
 	return nil
 }
 
@@ -217,22 +231,24 @@ func (a *API) settleSandbox(runner *impact.Runner) {
 func (a *API) setSandboxGap(reason string) {
 	a.gapsMu.Lock()
 	defer a.gapsMu.Unlock()
+	a.sandboxGap = reason
 	a.gaps = slices.DeleteFunc(slices.Clone(a.gaps), func(g Gap) bool { return g.Capability == "sandbox" })
 	if reason != "" {
-		a.lacks("sandbox", reason)
+		a.gaps = append(a.gaps, Gap{"sandbox", reason})
 	}
 }
 
 func (a *API) workspace(w http.ResponseWriter, r *http.Request, _ Reviewer) {
-	var approved bool
-	if err := a.db.Reader().QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM approvals WHERE status IN ('active','scheduled'))`).Scan(&approved); err != nil {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
+	view, err := a.viewFor(r.Context(), st)
+	if err != nil {
 		http.Error(w, "workspace unavailable", 503)
 		return
 	}
-	a.gapsMu.Lock()
-	gaps := slices.Clone(a.gaps)
-	a.gapsMu.Unlock()
-	respond(w, 200, workspaceView{Mode: a.mode, Amendment: a.hasAmendment(), Approved: approved, Unavailable: gaps})
+	respond(w, 200, view)
 }
 
 // amendment pairs a candidate with the checks for its own evidence, so a
@@ -241,13 +257,4 @@ type amendment struct {
 	candidate history.Candidate
 	activator *history.Activator
 	datedBy   string
-}
-
-func (a *API) hasAmendment() bool { return a.amendment.Load() != nil }
-
-func (a *API) current() history.Candidate {
-	if c := a.amendment.Load(); c != nil {
-		return c.candidate
-	}
-	return history.Candidate{}
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowRight } from '@lucide/svelte'
-  import { extractions, releaseURL, type Extraction, type Workspace } from './workspace'
+  import { extractions, type Extraction, type Workspace } from './workspace'
   import { post, Refused } from './review/review'
 
   const { data, changed }: { data: Workspace, changed: () => void } = $props()
@@ -68,11 +68,11 @@
 {#if ready}
   <section>
     <h2>{data.approved ? 'Releases read' : 'Read an official release'}</h2>
-    <p hidden={data.approved}>Enter the PRID number from a Press Information Bureau address. The public text is sent to the language model. Case records never are.</p>
+    <p hidden={data.approved}>Enter the release identifier from the publisher's address. The public text is sent to the language model. Case records never are.</p>
     {#if !data.approved}
     <form onsubmit={read}>
-      <label>Release number
-        <input inputmode="numeric" pattern="[0-9]{'{1,12}'}" required bind:value={release}>
+      <label>Release ID
+        <input required bind:value={release}>
       </label>
       <label>Effective date, if the release does not state one
         <input type="date" bind:value={date}>
@@ -87,7 +87,7 @@
         {#each list as e (e.id)}
           <li>
             <strong>{labels[e.status] ?? e.status}</strong> ·
-            <a href={releaseURL(e.release_id)} target="_blank" rel="noreferrer">Release {e.release_id}</a>
+            {#if e.url}<a href={e.url} target="_blank" rel="noreferrer">Release {e.release_id}</a>{:else}Release {e.release_id}{/if}
             {#if e.reason}<p>{e.reason}</p>{/if}
             <small>Requested by {e.reviewer} · {new Date(e.started_at).toLocaleString()}{e.effective_from ? ` · Effective date ${e.effective_from} confirmed by ${e.reviewer}` : ''}</small>
           </li>

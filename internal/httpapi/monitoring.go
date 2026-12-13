@@ -39,25 +39,8 @@ type watcher struct {
 	done  sync.WaitGroup
 }
 
-// startMonitoring prepares manual checks in both modes. It polls only in live
-// mode, and only if the operator set an interval.
-func (a *API) startMonitoring(ctx context.Context, every time.Duration) {
-	a.watch.ctx, a.watch.stop = context.WithCancel(ctx)
-	if a.mode != ModeLive || every <= 0 {
-		return
-	}
-	a.watch.every = every
-	a.watch.done.Go(func() {
-		_ = a.monitor.Poll(a.watch.ctx, every, func(found []monitor.Document, err error) {
-			slog.Info("official source checked", "new", len(found), "error", err)
-		})
-	})
-}
-
-func (a *API) stopMonitoring() {
-	a.watch.stop()
-	a.watch.done.Wait()
-}
+// Polling is per scheme state: activateState starts the active scheme's
+// poller and deactivation stops it. Each source keeps its own check history.
 
 type sourceDocument struct {
 	ID           string    `json:"id"`
@@ -76,14 +59,24 @@ type sourceView struct {
 	Documents    []sourceDocument `json:"documents"`
 }
 
-func (a *API) source(ctx context.Context) (sourceView, error) {
-	v := sourceView{Mode: a.mode, EverySeconds: int(a.watch.every.Seconds()), Documents: []sourceDocument{}}
+func (a *API) source(ctx context.Context, st *schemeState) (sourceView, error) {
+	every := time.Duration(0)
+	if w := st.watch.Load(); w != nil {
+		every = w.every
+	}
+	v := sourceView{Mode: a.mode, EverySeconds: int(every.Seconds()), Documents: []sourceDocument{}}
 	var err error
-	if v.LastCheck, err = a.monitor.LastCheck(ctx); err != nil {
+	if v.LastCheck, err = st.monitor.LastCheck(ctx); err != nil {
 		return v, err
 	}
-	docs, err := a.monitor.Recent(ctx, inboxSize)
+	docs, err := st.monitor.Recent(ctx, inboxSize)
+	// Recent is source-scoped. Also verify the canonical URL before
+	// displaying any stored document in this scheme's inbox.
+	source := st.scheme.Source()
 	for _, d := range docs {
+		if source != nil && !source.Canonical(d.ID, d.URL) {
+			continue
+		}
 		v.Documents = append(v.Documents, sourceDocument{d.ID, d.URL, d.SHA256, d.Status, d.Text, d.PublishedAt, d.DiscoveredAt})
 	}
 	return v, err
@@ -91,8 +84,12 @@ func (a *API) source(ctx context.Context) (sourceView, error) {
 
 // checkSource runs one check for any caller. A partial check still returns what
 // it found, with its failures counted in the last check.
-func (a *API) checkSource(ctx context.Context) (sourceView, error) {
-	_, failure := a.monitor.Refresh(a.watch.ctx)
+func (a *API) checkSource(ctx context.Context, st *schemeState) (sourceView, error) {
+	watchCtx := ctx
+	if w := st.watch.Load(); w != nil && w.ctx != nil {
+		watchCtx = w.ctx
+	}
+	_, failure := st.monitor.Refresh(watchCtx)
 	if limited, ok := errors.AsType[monitor.Limited](failure); ok {
 		return sourceView{}, limited
 	}
@@ -102,11 +99,11 @@ func (a *API) checkSource(ctx context.Context) (sourceView, error) {
 			return sourceView{}, sourceFailed
 		}
 	}
-	return a.source(ctx)
+	return a.source(ctx, st)
 }
 
-func (a *API) assistantCheck(ctx context.Context) (any, error) {
-	v, err := a.checkSource(ctx)
+func (a *API) assistantCheck(ctx context.Context, st *schemeState) (any, error) {
+	v, err := a.checkSource(ctx, st)
 	if _, limited := errors.AsType[monitor.Limited](err); limited {
 		return nil, mcp.Unavailable("the official source cannot be checked again yet")
 	}
@@ -117,11 +114,15 @@ func (a *API) assistantCheck(ctx context.Context) (any, error) {
 }
 
 func (a *API) documents(w http.ResponseWriter, r *http.Request, _ Reviewer) {
+	st, ok := a.boundState(w, r)
+	if !ok {
+		return
+	}
 	read := a.source
 	if r.Method == "POST" {
 		read = a.checkSource
 	}
-	v, err := read(r.Context())
+	v, err := read(r.Context(), st)
 	if limited, ok := errors.AsType[monitor.Limited](err); ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
 		http.Error(w, "the official source cannot be checked again yet", 429)

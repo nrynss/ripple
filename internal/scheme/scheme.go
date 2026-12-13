@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -162,6 +163,21 @@ func NewRegistry(schemes ...Scheme) (Registry, error) {
 		r.schemes[s.ID] = s
 	}
 	return r, nil
+}
+
+// List returns every registered scheme sorted by ID, deterministically for
+// APIs and tests.
+func (r Registry) List() []Scheme {
+	ids := make([]string, 0, len(r.schemes))
+	for id := range r.schemes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	out := make([]Scheme, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, r.schemes[id])
+	}
+	return out
 }
 
 func (r Registry) Get(id string) (Scheme, error) {
