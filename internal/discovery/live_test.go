@@ -57,7 +57,7 @@ func TestLiveRetrieval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text, err := d.VerifiedPassage(documents.Archive(archive))
+		text, err := m.VerifiedPassage(d, documents.Archive(archive))
 		if err != nil {
 			t.Fatal(err)
 		}

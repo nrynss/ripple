@@ -14,7 +14,8 @@ import (
 // PMJAY is the stable ID of India's AB PM-JAY senior expansion.
 const PMJAY = "pmjay"
 
-// Builtin registers the schemes compiled into this build.
+// Builtin registers the schemes compiled into this build. The Irish
+// scheme registers here once its T9.4 (#67) manifest and rule bundle land.
 func Builtin() (Registry, error) {
 	senior, err := Load(ripple.Replay, "schemes/pmjay/scheme.json", pmjay{})
 	if err != nil {
@@ -24,6 +25,8 @@ func Builtin() (Registry, error) {
 }
 
 type pmjay struct{}
+
+func (pmjay) Source() monitor.Source { return monitor.PIB }
 
 const (
 	pmjayExcerpt       = "testdata/policy/pib-2069177.txt"
@@ -36,6 +39,7 @@ func (pmjay) Instructions(baseline policy.Policy, fields map[string]string) agen
 		Topic:     "expanding AB PM-JAY health coverage to senior citizens",
 		Fields:    fields,
 		Baseline:  baseline,
+		Source:    monitor.PIB,
 		Recorded: map[string]agent.Recorded{pmjayExcerptSHA256: {
 			Location: " — Background, paragraph 1, first sentence after the comma", Date: "2024-10-29",
 		}},
