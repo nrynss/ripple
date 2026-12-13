@@ -21,7 +21,7 @@ A caseworker can check the cited rule on the same screen as the comparison and i
 
 A first pilot could pair an NGO benefits desk with a programme specialist. Start with synthetic cases in parallel with manual review. Compare missed changes, disagreements, time per review and accessibility feedback. Require independent validation of the full scheme, privacy safeguards and a correction process before considering real records. The replay measures case counts only. It provides no evidence of time saved or benefits delivered.
 
-## Verified scope on 12 December 2026
+## Verified scope through 13 December 2026
 
 | Integration | Evidence and limits |
 |---|---|
@@ -29,7 +29,7 @@ A first pilot could pair an NGO benefits desk with a programme specialist. Start
 | SubQ Savant via OpenCode Go | [Client](../internal/agent/client.go) targets `subq-savant-1.4-free`. The [live results](extraction.md) record real extraction and review calls, including a refusal of the full release. The demo uses simulated replies. The [readiness report](readiness.md) records permitted use and data terms. |
 | Keel and Sandcovery | One [live evaluation](sandbox-evidence.md) matched the offline result on all 200 cases, and the sandbox was destroyed. [Runner tests](../internal/impact/runner_test.go) exercise staging, cancellation and cleanup through a fake provider. The replay UI uses the linked Go evaluator in process. |
 | Wellknown | [Live discovery and invocation](discovery.md) matched all 37 words of the Irish commencement clause through Fetch Router. PIB used direct retrieval. [Faceabot translated a generic template into Malayalam](translation.md) and Ripple inserted the case ID locally. [Outreach replay](../internal/outreach/replay.go) simulates discovery and Malayalam translation. It fills case values locally. |
-| MCP | The [Python SDK check](mcp.md#verify-interoperability) listed all nine tools and matched the UI's run ID and counts over loopback. [Ripple Policy Review](https://wellknown.network/agents/ripple-policy-review) is publicly discoverable with [verified ownership and required Bearer access](mcp.md#wellknown-listing). |
+| MCP | An [external Python client](mcp.md#external-replay-verification) discovered [Ripple Policy Review](https://wellknown.network/agents/ripple-policy-review) on Wellknown, authenticated with Bearer tokens and listed all nine tools. The hosted replay matched the UI API on run ID, all four counts and both decision traces and citations for SYN-003. Reviewer isolation and immediate rate limits passed. |
 | Delivery | [Docker smoke](../deploy/smoke.py) verified authentication, preview, restart persistence and evaluator integrity. [CI](../.github/workflows/verify.yml) runs browser, race, evaluator and container checks. The [hosted replay](https://ripple.nryn.dev/) requires reviewer access. [Deployment evidence](hosting.md) covers HTTPS, authentication, streaming and restart. |
 
 ## Contribution and licence inventory
