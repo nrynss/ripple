@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/nrynss/keel/sandbox"
 	"github.com/nrynss/ripple/internal/evalrun"
@@ -38,6 +39,11 @@ func (p *ReplayProvider) Create(ctx context.Context, spec sandbox.CreateSpec) (s
 	p.files[id] = map[string][]byte{}
 	return id, nil
 }
+
+// Settled implements settler. Create returns an ID or allocates nothing, and
+// nothing outlives the process, so a run without an ID left nothing behind.
+func (p *ReplayProvider) Settled(context.Context, time.Time) error { return nil }
+
 func (p *ReplayProvider) Inspect(_ context.Context, id string) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

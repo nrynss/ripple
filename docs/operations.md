@@ -65,10 +65,34 @@ RIPPLE_MODE=live python3 scripts/credentials.py run \
 ```
 
 Live waits up to two seconds for Sandcovery to confirm that earlier sandboxes
-were removed, then starts and keeps checking. The sandbox stays unavailable until
-that succeeds. If the check fails, restore the connection and restart. It covers
-only sandboxes whose ID was recorded. If the reply to a create request was lost,
-check Sandcovery yourself.
+were removed, then starts and keeps checking.
+
+## When a sandbox is unaccounted for
+
+The live sandbox is unavailable while any earlier run may have left one behind.
+This applies at startup and to a run that fails while the service is up. Ripple
+checks again every 30 seconds and offers the sandbox once the check passes, so
+no restart is needed. It never repeats the create or the execution.
+
+| What happened | What clears it |
+|---|---|
+| Cleanup failed, and the sandbox ID is recorded | Sandcovery reports the sandbox gone, or accepts another destroy |
+| The create failed or its reply was lost, so there is no ID | Four minutes have passed, and Sandcovery lists no running sandbox for this key created since the day before the run |
+
+Four minutes is the three-minute lifetime plus one for teardown and clock
+differences. Sandcovery [enforces the lifetime](sandbox-evidence.md#lost-create-reply)
+even when the client never learned the ID. A create that Sandcovery refused
+outright, for example for lack of credit, waits the same four minutes. If the
+operations database cannot save how a run ended, new runs wait until it can.
+
+Before changing the Sandcovery key, wait until no run is active and the sandbox is
+available. Another key cannot see an earlier sandbox, so it would look removed.
+
+Ripple does not destroy a listed sandbox that it cannot identify, because another
+program may own it. Give each workspace its own Sandcovery key, or such a sandbox
+keeps Ripple's unavailable until it ends. If the sandbox stays unavailable for
+longer than five minutes, check the connection and the key, then look for a
+running sandbox in the Sandcovery dashboard.
 
 ## Check the official source
 
@@ -216,8 +240,9 @@ Keep this deployment in replay. Live probes require separate account approval,
 provider eligibility, quota and cost checks. Do not add live keys to this
 Compose file. The [runner](../internal/impact/runner.go) bounds execution to
 two minutes, sandbox lifetime to three minutes, cleanup to 20 seconds, each
-input and artifact to 8 MiB and output to 64 KiB. Reconcile uncertain resource
-IDs before retrying. Never repeat an ambiguous allocation. Review training
+input and artifact to 8 MiB and output to 64 KiB. It refuses a new run while an
+[earlier sandbox is unaccounted for](#when-a-sandbox-is-unaccounted-for). Never
+repeat an ambiguous allocation. Review training
 settings and disable overages before enabling any eligible inference client.
 Use only the archived public evidence and synthetic fixtures.
 

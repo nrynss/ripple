@@ -48,6 +48,7 @@ type API struct {
 	gaps             []Gap
 	sandbox          sandbox.Provider
 	stopRecovery     context.CancelFunc
+	recheck          chan struct{}
 	extractor        agent.Client
 	archive          documents.Archive
 	tests            []byte

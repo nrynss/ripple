@@ -15,6 +15,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/ripple/internal/history"
+	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/store"
 )
 
@@ -164,7 +165,7 @@ func TestLiveWithProviders(t *testing.T) {
 	if len(v.Unavailable) != 1 || v.Unavailable[0].Capability != "translation" || strings.Contains(raw, providerCanary) {
 		t.Fatal(raw)
 	}
-	if _, ok := a.runner.Provider.(*sandcovery.Provider); !ok || net.calls.Load() != 0 {
+	if _, ok := a.runner.Provider.(*impact.Sandcovery); !ok || net.calls.Load() != 0 {
 		t.Fatal("wrong sandbox provider or an early provider call")
 	}
 }
@@ -179,7 +180,7 @@ func TestLiveUnconfirmedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`INSERT INTO runs VALUES('r','b','c','e','d','2024-10-29','running','sbx_1','pending','','2024-10-29T00:00:00Z',NULL)`,
+		`INSERT INTO runs VALUES('r','b','c','e','d','2024-10-29','running','sbx_1','pending','',strftime('%Y-%m-%dT%H:%M:%SZ','now'),NULL)`,
 		`INSERT INTO run_manifests(run_id,mode,binding_sha256) VALUES('r','live','x')`,
 	} {
 		if _, err := a.db.Writer().Exec(q); err != nil {
