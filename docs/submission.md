@@ -71,7 +71,7 @@ This inventory covers direct runtime dependencies from [go.mod](../go.mod) and t
 
 - [x] Rebuilt the frontend and both Go binaries from a clean export. [Smoke instructions](demo.md#reproduce-the-evidence) produce a scrubbed JSON manifest.
 - [x] Matched all 200 synthetic outcomes, including the 70th birthday and both missing-date paths. Verified the three separate human decisions and persistence across restarts.
-- [x] Prepared the cover, eight-slide extensibility-led deck and demonstration stills under [demo/stills/](demo/stills/). The final captioned video and transcript are produced under #61 to the [storyboard](#storyboard-target-chapters) above (under three minutes); this change does not produce them. Browser checks include keyboard navigation on narrow screens.
+- [x] Prepared the cover, eight-slide extensibility-led deck, demonstration stills under [demo/stills/](demo/stills/) and the 2 minute 20 second captioned video and transcript (produced under #61 to the [storyboard](#storyboard-target-chapters) above). Browser checks include keyboard navigation on narrow screens.
 
 ### Owner actions before publication
 
