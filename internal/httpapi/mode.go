@@ -99,7 +99,7 @@ func (a *API) lacks(capability, reason string) {
 // no sandbox. A missing setting leaves that capability unavailable.
 func (a *API) prepareLive(ctx context.Context, dir string, c Live) error {
 	var err error
-	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport, Limits: liveLimits})
+	a.monitor, err = monitor.New(ctx, monitor.Config{DB: a.db, Directory: dir, Transport: c.Transport, Limits: liveLimits, Source: a.scheme.Source()})
 	if err != nil {
 		return err
 	}

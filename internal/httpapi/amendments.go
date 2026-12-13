@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -51,8 +50,6 @@ func proposalFailure(err error) string {
 	}
 	return "the draft could not be added to the policy history"
 }
-
-var releaseID = regexp.MustCompile(`^[0-9]{1,12}$`)
 
 // openExtraction restores the reviewed amendment, if there is one. It never
 // repeats a model call: work that a restart cut short stays interrupted.
@@ -145,7 +142,7 @@ func (a *API) adopt(ctx context.Context, id string) error {
 		if err != nil || d.URL != e.Location {
 			return history.ErrPreview
 		}
-		text, err := d.VerifiedPassage(a.archive)
+		text, err := a.monitor.VerifiedPassage(d, a.archive)
 		if err != nil || !strings.Contains(text, e.Passage) {
 			return history.ErrPreview
 		}
@@ -192,7 +189,17 @@ func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	}
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	valid := d.Decode(&req) == nil && d.Decode(new(any)) == io.EOF && releaseID.MatchString(req.Release)
+	valid := d.Decode(&req) == nil && d.Decode(new(any)) == io.EOF
+	if valid {
+		// The scheme's source owns the ID shape and canonical URL: PIB
+		// accepts a 1-12 digit PRID exactly as before, Irish a slug.
+		if source := a.scheme.Source(); source != nil {
+			_, err := source.DocumentURL(req.Release)
+			valid = err == nil
+		} else {
+			valid = false
+		}
+	}
 	if valid && req.EffectiveFrom != "" {
 		_, err := time.Parse(time.DateOnly, req.EffectiveFrom)
 		valid = err == nil

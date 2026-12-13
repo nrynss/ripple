@@ -21,8 +21,10 @@ func release(id string) string {
 }
 
 var prid = regexp.MustCompile("^[0-9]{1,12}$")
-var errExtract = errors.New("PIB source requires manual extraction")
-var errBackOff = errors.New("PIB asked for fewer requests")
+
+// Shared by every source, so the wording names no publisher.
+var errExtract = errors.New("official source requires manual extraction")
+var errBackOff = errors.New("official source asked for fewer requests")
 
 func attr(n *html.Node, key string) string {
 	for _, a := range n.Attr {
@@ -136,12 +138,20 @@ func extract(body []byte) (string, time.Time, error) {
 // PMJAYReplay uses a synthetic listing and the unmodified public excerpt,
 // never presenting the excerpt as a full capture of the original web page.
 func PMJAYReplay(excerpt []byte, clock func() time.Time) http.RoundTripper {
-	return replay{bytes.Clone(excerpt), clock}
+	return replay{excerpt: bytes.Clone(excerpt), clock: clock, source: PIB}
 }
 
 type replay struct {
 	excerpt []byte
 	clock   func() time.Time
+	source  Source
+}
+
+func (r replay) replaySource() Source {
+	if r.source != nil {
+		return r.source
+	}
+	return PIB
 }
 
 var launch = time.Date(2024, 10, 29, 15, 9, 0, 0, ist)
