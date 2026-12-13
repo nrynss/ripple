@@ -41,7 +41,9 @@ type revisionInfo struct {
 // legacy and synthetic candidates (and sandbox fixtures that store testdata
 // policies directly); approval's own evidence verification remains the gate
 // for those. Any other storage error is propagated so a caller at the
-// approval point fails closed instead of approving sight unseen.
+// approval point fails closed instead of approving sight unseen. Callers
+// that need the check and a following durable decision to be atomic with
+// respect to monitored revisions freeze them around this read (approve).
 func revisionOf(ctx context.Context, st *schemeState, candidate history.Candidate) (*revisionInfo, error) {
 	if st == nil || st.monitor == nil {
 		return nil, nil

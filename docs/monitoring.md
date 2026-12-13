@@ -60,10 +60,18 @@ furniture is recorded as a duplicate and does not warn. Approval rechecks
 the cited release at submission and refuses (409) if the text has been
 revised, leaving the draft pending and its audit history untouched, so a
 revision monitored before submission is always caught, even from a tab
-opened earlier. A revision landing in the same instant as the approval
-commit can still slip through, because monitor recording does not take the
-approval lock. If the revision check itself fails, review and assistant
-reads proceed without the warning information, while approval fails closed
+opened earlier. The final check and recording the approval are atomic
+with respect to monitored revisions: approval freezes revision recording
+from the check until the approval is durable, so a revision monitored in
+the same instant either commits first, and the approval is refused, or
+waits until the freeze lifts, and the already-recorded approval stands
+with the later revision still reported in review. No network request is
+made while the freeze is held — evidence verification reads only the
+local archive and database — and a revision recorded after an approval
+never rolls it back, including across a restart: recovery resumes only
+approvals already recorded, and review keeps reporting the revision
+beside the active approval. If the revision check itself fails, review and
+assistant reads proceed without the warning information, while approval fails closed
 (503). Preview runs and extraction are not blocked by a revision. The way
 forward is to redraft from the latest release in the inbox. Historical
 replay is unaffected: its recorded excerpt has no newer monitored text.
