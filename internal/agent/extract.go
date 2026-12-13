@@ -171,16 +171,23 @@ var (
 // It is conditional's segmentation, unchanged: only a capital-initial
 // follow-on starts a new sentence there.
 func sentenceStarts(text string) []int {
-	return sentenceStartsWith(text, boundary)
+	return sentenceStartsWith(text, boundary, false)
 }
 
 // sentenceStartsWith is sentenceStarts parameterised by its boundary
 // pattern, so excluded can segment on terminators regardless of the
 // following character while conditional keeps its [A-Z] window exactly.
-func sentenceStartsWith(text string, re *regexp.Regexp) []int {
+// With upperOnly, a shortened form suppresses the split only before a
+// capitalised word ("Dr. Rao"); before a digit or lowercase word it ends
+// a genuine sentence ("…Part A. 90% …"), so no phrase is borrowed across.
+func sentenceStartsWith(text string, re *regexp.Regexp, upperOnly bool) []int {
 	starts := []int{0}
 	for _, b := range re.FindAllStringIndex(text, -1) {
 		if !shortened.MatchString(text[max(0, b[0]-8):b[0]]) {
+			starts = append(starts, b[0]+1)
+			continue
+		}
+		if upperOnly && (b[1] >= len(text) || text[b[1]] < 'A' || text[b[1]] > 'Z') {
 			starts = append(starts, b[0]+1)
 		}
 	}
@@ -223,7 +230,7 @@ func excluded(text string, acknowledged []string) bool {
 	if len(matches) == 0 {
 		return false
 	}
-	starts := sentenceStartsWith(text, terminatorBoundary)
+	starts := sentenceStartsWith(text, terminatorBoundary, true)
 	for _, match := range matches {
 		n := 0
 		for n+1 < len(starts) && starts[n+1] <= match[0] {

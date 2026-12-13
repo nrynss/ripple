@@ -394,6 +394,7 @@ func TestAcknowledgedExclusion(t *testing.T) {
 		digitPhrase       = " 90% of those children hold a medical card."
 		lowerPhrase       = " many of those children hold a medical card."
 		shortenedSentence = " This count excludes children mentioned by Dr. Rao who hold a medical card."
+		finalLabel        = " Families who hold a medical card are covered under Part A."
 		reason            = "the release mentions an exclusion that a rule cannot hold"
 	)
 	for _, tc := range []struct {
@@ -411,6 +412,8 @@ func TestAcknowledgedExclusion(t *testing.T) {
 		{"exclusion followed by digit-initial declared phrase", opening + unrelated + digitPhrase, []string{"hold a medical card"}, reason},
 		{"exclusion followed by lowercase-initial declared phrase", opening + unrelated + lowerPhrase, []string{"hold a medical card"}, reason},
 		{"shortened form does not split the exclusion sentence", opening + shortenedSentence, []string{"hold a medical card"}, ""},
+		{"final label does not borrow phrase across digit-initial exclusion", opening + finalLabel + digitExclusion, []string{"hold a medical card"}, reason},
+		{"final label does not borrow phrase across lowercase-initial exclusion", opening + finalLabel + lowerExclusion, []string{"hold a medical card"}, reason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := publicInput{
