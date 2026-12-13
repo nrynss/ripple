@@ -427,6 +427,10 @@ func TestIrishSlugAndOrigin(t *testing.T) {
 	if !ok || tr.ForceAttemptHTTP2 || tr.TLSNextProto == nil || len(tr.TLSNextProto) != 0 {
 		t.Fatalf("Irish client transport %+v", irishM.client.Transport)
 	}
+	// ALPN must not offer h2 either, or gov.ie answers in HTTP/2 frames.
+	if tr.TLSClientConfig == nil || len(tr.TLSClientConfig.NextProtos) != 1 || tr.TLSClientConfig.NextProtos[0] != "http/1.1" {
+		t.Fatalf("Irish ALPN protos %+v", tr.TLSClientConfig)
+	}
 	pibM, err := New(t.Context(), Config{DB: db, Directory: filepath.Join(dir, "documents"), Source: PIB})
 	if err != nil {
 		t.Fatal(err)

@@ -106,6 +106,13 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 			clone := dt.Clone()
 			clone.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
 			clone.ForceAttemptHTTP2 = false
+			// Clone inherits ALPN NextProtos ("h2" included) from the default
+			// transport; pinning http/1.1 matters or the server speaks HTTP/2
+			// frames to an HTTP/1.1 client (verified live against gov.ie).
+			if clone.TLSClientConfig == nil {
+				clone.TLSClientConfig = &tls.Config{}
+			}
+			clone.TLSClientConfig.NextProtos = []string{"http/1.1"}
 			transport = clone
 		}
 	}

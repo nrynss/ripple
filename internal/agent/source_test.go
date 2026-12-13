@@ -58,9 +58,10 @@ func TestCrossSchemeInstructionsRefused(t *testing.T) {
 		t.Fatalf("Irish replay: %+v %v", docs, err)
 	}
 	c := agent.Client{
-		Instructions: instructions,
-		APIKey:       "replay",
-		Archive:      documents.Archive(archive),
+		Instructions:    instructions,
+		LiveUseVerified: true,
+		APIKey:          "replay",
+		Archive:         documents.Archive(archive),
 		Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			t.Fatal("drafted from cross-scheme evidence")
 			return nil, nil

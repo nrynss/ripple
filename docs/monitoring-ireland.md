@@ -11,7 +11,11 @@ acts on — the monitor compares extracted text, as it does for PIB.
 
 All three reads were `200` on 13 December 2026, with a browser user agent
 over Go HTTP/1.1 (see the WAF note below). They were probes of the public
-site, not a live Ripple workspace: no Irish scheme is registered yet.
+site, not a live Ripple workspace: no Irish scheme is registered yet. The
+adapter was also run end to end through the monitor against the live site
+on 13 December 2026 (throwaway store, no workspace): the check recorded
+`ok`, listed the same three releases and found all three pending, and the
+November release's page digest matched the table above.
 
 | Page | URL | Bytes | SHA-256 |
 |---|---|---:|---|
@@ -48,7 +52,11 @@ gov.ie sits behind an AWS WAF ("Human Verification" challenges). Probed on
 | Go HTTP/1.1 (HTTP/2 disabled) with a browser user agent | `200` |
 
 So the Irish source sends a browser user agent and the monitor disables
-HTTP/2 for it (`Source.HTTP1Only`). This reads public pages only; it does
+HTTP/2 for it (`Source.HTTP1Only`), including pinning TLS ALPN to
+`http/1.1` — a cloned default transport otherwise still offers `h2` by
+ALPN, and gov.ie then answers in HTTP/2 frames the HTTP/1.1 client cannot
+read (seen live, then fixed and re-verified). This reads public pages
+only; it does
 not bypass any sign-in. If the WAF changes its challenge, fetches will fail
 visibly (the check records the failure) rather than record wrong evidence.
 
@@ -71,7 +79,7 @@ destination is an error, mirroring `PMJAYReplay` for PIB.
 
 Tests run offline by default and use synthetic gov.ie-shaped fixtures, not
 the 300 KB live pages. Run them with
-`go test ./internal/monitor/ ./internal/scheme/`.
+`go test ./internal/monitor/ ./internal/scheme/ ./internal/agent/`.
 
 | Done-when bullet | Test |
 |---|---|
@@ -134,6 +142,7 @@ to name no publisher; no consumer asserted the old PIB text.
   `sourceURL()` in `web/src/lib/review/review.ts` still accepts only
   `pib.gov.in` locations, and discovery's Wellknown retrieval
   (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
-  only the PIB URL shape. Generalising those — or routing them by scheme
+  only PIB release URLs (plus the one pinned Irish statute-book URL).
+Generalising those — or routing them by scheme
   — is a prerequisite before registering Ireland in
   [T9.4](https://github.com/nrynss/ripple/issues/67).
