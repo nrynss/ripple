@@ -403,11 +403,25 @@ func liAssert(t *testing.T, stage string, cond bool, format string, args ...any)
 	}
 }
 
+func TestIrelandShortID(t *testing.T) {
+	for _, id := range []string{"", "a", "ab", "abc", "abcd", "abcde", "abcdef"} {
+		if liShortID(id) != "…" {
+			t.Fatal("short sandbox ID was not withheld")
+		}
+	}
+	if liShortID("123456789_abcd") != "1234…9_abcd" {
+		t.Fatal("sandbox ID prefix and suffix overlap")
+	}
+}
+
 func liShortID(id string) string {
+	if len(id) <= 6 {
+		return "…"
+	}
 	if len(id) <= 12 {
 		return id[:3] + "…" + id[len(id)-3:]
 	}
-	if i := strings.Index(id, "_"); i > 0 && i < 10 {
+	if i := strings.Index(id, "_"); i > 0 && i < 10 && i+1 < len(id)-6 {
 		return id[:i+1] + "…" + id[len(id)-6:]
 	}
 	return id[:4] + "…" + id[len(id)-6:]
@@ -507,6 +521,63 @@ func liQuoted(archive documents.Archive, e policy.Evidence) error {
 		return history.ErrPreview
 	}
 	return nil
+}
+
+func liHTMLQuoted(ctx context.Context, m *monitor.Monitor, archive documents.Archive, e policy.Evidence) error {
+	d, err := m.Find(ctx, e.SourceSHA256)
+	if err != nil || d.URL != e.Location {
+		return history.ErrPreview
+	}
+	text, err := m.VerifiedPassage(d, archive)
+	if err != nil || e.Passage == "" || !strings.Contains(text, e.Passage) {
+		return history.ErrPreview
+	}
+	return nil
+}
+
+func TestIrelandHTMLCitation(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	db, err := store.Open(ctx, filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	url, err := monitor.Irish.DocumentURL("card-expansion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`<h1>Expansion</h1><li>Published on: <time datetime="2023-08-11T00:00:00Z">11 August 2023</time></li>
+	<div class="rich-text">children aged <strong>under 8</strong> in Ireland</div><footer>outside release</footer>`)
+	m, err := monitor.New(ctx, monitor.Config{
+		DB: db, Directory: dir, Replay: true, Source: monitor.Irish,
+		Transport: liLiveHTMLTransport{listing: `<a href="/en/department-of-health/press-releases/card-expansion/">Release</a>`, releaseURL: url, body: body},
+		Clock:     func() time.Time { return time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e := policy.Evidence{SourceSHA256: documents.Digest(body), Location: url, Passage: "children aged under 8 in Ireland"}
+	archive := documents.Archive(dir)
+	if liHTMLQuoted(ctx, m, archive, e) != nil || liQuoted(archive, e) == nil {
+		t.Fatal("only verified monitor text should match a quotation spanning markup")
+	}
+	for _, field := range []string{"location", "passage", "digest"} {
+		bad := e
+		switch field {
+		case "location":
+			bad.Location += "?other"
+		case "passage":
+			bad.Passage = "outside release"
+		case "digest":
+			bad.SourceSHA256 = documents.Digest(nil)
+		}
+		if liHTMLQuoted(ctx, m, archive, bad) != history.ErrPreview {
+			t.Errorf("accepted wrong %s", field)
+		}
+	}
 }
 
 func liNormalize(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -853,6 +924,7 @@ func TestLiveIreland(t *testing.T) {
 	mft.Model = liModel{Name: agent.Model, Calls: append([]liCall(nil), calls3a...)}
 
 	var selected agent.Result
+	var htmlMonitor *monitor.Monitor
 	var selectedSourceDigest, selectedDir, selectedProvenance string
 	usable3a := res3a.Status == agent.Reviewed && res3a.Candidate != nil &&
 		reflect.DeepEqual(res3a.Candidate.Expression, rule.Expression) &&
@@ -1043,6 +1115,7 @@ func TestLiveIreland(t *testing.T) {
 			"extracted effective_from %q, want 2023-08-11", res3b.Candidate.EffectiveFrom)
 		liAssert(t, "extraction-live-html", res3b.Candidate.Evidence["expansion"].SourceSHA256 == htmlDigest,
 			"expansion evidence does not cite the live HTML digest")
+		htmlMonitor = liveMon
 		selected, selectedSourceDigest, selectedDir, selectedProvenance = res3b, htmlDigest, liveDir, "live-official-html"
 		t.Logf("live-ireland stage extraction-3b-live-html (live-official-html) ok")
 	} else {
@@ -1165,10 +1238,8 @@ func TestLiveIreland(t *testing.T) {
 		Detail: map[string]any{"run_id": runID},
 	})
 
-	// Stage 6: stale approval refused, then approval and activation. The
-	// archive is the selected candidate's monitor directory, so a live-HTML
-	// candidate's expansion passage is checked verbatim against the raw
-	// archived HTML bytes.
+	// Stage 6: recheck the pinned plain text against its bytes. For HTML
+	// use the same verified monitor text as production amendment approval.
 	archive := documents.Archive(selectedDir)
 	for _, source := range ieScheme.Evidence {
 		if _, err := archive.Put(source); err != nil {
@@ -1184,12 +1255,15 @@ func TestLiveIreland(t *testing.T) {
 				SchemeSHA256: digest(ieScheme.Manifest),
 			}, nil
 		},
-		VerifyEvidence: func(_ context.Context, e policy.Evidence) error {
+		VerifyEvidence: func(ctx context.Context, e policy.Evidence) error {
 			if ieScheme.Established(e) {
 				return liQuoted(archive, e)
 			}
-			if e != selected.Candidate.Evidence["expansion"] {
+			if e != selected.Candidate.Evidence["expansion"] || e.SourceSHA256 != selectedSourceDigest {
 				return history.ErrPreview
+			}
+			if htmlMonitor != nil {
+				return liHTMLQuoted(ctx, htmlMonitor, archive, e)
 			}
 			return liQuoted(archive, e)
 		},
