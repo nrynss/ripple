@@ -53,7 +53,7 @@ func TestEnglishNeedsNoTranslator(t *testing.T) {
 }
 
 func TestTranslationBoundary(t *testing.T) {
-	for _, bad := range []string{"കേസ്", "കേസ് {{name}}", "കേസ് {{case_id}}{{case_id}}", "കേസ് {{case_id}} {unknown}", "Case {{case_id}}"} {
+	for _, bad := range []string{"കേസ്", "കേസ് {{name}}", "കേസ് {{case_id}}{{case_id}}", "കേസ് {{case_id}} {unknown}", "Case {{case_id}}", "കേസ് {{case_id}}\u202e", "൧ {{case_id}}"} {
 		tr := Replay(templates(t))
 		called := 0
 		tr.Call = func(ctx context.Context, p discovery.Provider, text, lang string) (string, error) {
@@ -75,5 +75,33 @@ func TestTranslationBoundary(t *testing.T) {
 	}
 	if _, source := tr.Translate(t.Context()); source != discovery.ManualTranslation {
 		t.Fatal("fallback missing")
+	}
+}
+
+func TestInvalidPublicTemplateCannotLeaveWorkspace(t *testing.T) {
+	for _, text := range []string{"No slot", "Case {{other}}", "Case {{case_id}} {{case_id}}", "Case {{case_id}} }", "{{case_id}}"} {
+		tr := Replay(templates(t))
+		tr.Templates.Text["en"] = text
+		tr.Call = func(context.Context, discovery.Provider, string, string) (string, error) {
+			t.Fatal("malformed template escaped")
+			return "", nil
+		}
+		if body, source := tr.Translate(t.Context()); body != "" || source != discovery.ManualTranslation {
+			t.Fatal("invalid source accepted", text)
+		}
+	}
+}
+
+func TestApprovalRequiresOneLocalSubstitution(t *testing.T) {
+	tt := templates(t)
+	d := Draft{CaseID: "SYN-003", Source: "approved/translate", Language: "ml", English: tt.Text["en"], Text: "കേസ് SYN-003"}
+	if !d.current(tt) {
+		t.Fatal("valid substitution refused")
+	}
+	for _, body := range []string{"കേസ്", "കേസ് SYN-003 SYN-003", "കേസ് SYN-003 {{case_id}}", "കേസ് SYN-003 {{other}}", "Case SYN-003"} {
+		d.Text = body
+		if d.current(tt) {
+			t.Fatal("invalid saved substitution accepted", body)
+		}
 	}
 }

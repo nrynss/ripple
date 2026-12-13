@@ -58,10 +58,10 @@ export async function review(): Promise<Review> {
 // The server's own explanation, which is fixed text safe to show.
 export class Refused extends Error {}
 
-export async function post(path: string, body?: unknown) {
+export async function post(path: string, body?: unknown, timeoutMs = 15000) {
   const res = await fetch(path, {
     method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
   })
   if (res.status >= 400 && res.status < 500) throw new Refused((await res.text()).trim().slice(0, 300))
   // A proxy can fail after the service accepted the request.

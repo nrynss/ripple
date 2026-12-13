@@ -2,13 +2,13 @@
   import '@fontsource/noto-sans-malayalam/malayalam-400.css'
   import type { Answer } from '../../fixtures'
   import { caseURL, summary, type Row } from '../impact/impact'
-  import { post } from '../review/review'
+  import { post, type Mode } from '../review/review'
 
   type Draft = {
     run_id: string, case_id: string, decision_id: string, source: string, language: string,
     english: string, text: string, digest: string, approved_by?: string, approved_at?: string
   }
-  const { answers }: { answers: Answer[] } = $props()
+  const { answers, mode = 'replay' }: { answers: Answer[], mode?: Mode } = $props()
   let request = $derived(summary(answers))
   let selected = $state('')
   let draft = $state<Draft>()
@@ -22,9 +22,14 @@
     draft = undefined
     try {
       const path = caseURL(run, row.id) + '/outreach' + (approve ? '/approve' : '')
-      const next: Draft = await post(path, { decision_id: row.decision_id, digest: approve?.digest })
+      // A live draft may need both a directory lookup and a provider call.
+      const next: Draft = await post(path, { decision_id: row.decision_id, digest: approve?.digest },
+        mode === 'live' && !approve ? 55000 : undefined)
+      const replayTool = next.source === 'demo/translate'
       if (next.run_id !== run || next.case_id !== row.id || next.decision_id !== row.decision_id ||
-          !next.digest || next.language !== 'ml' || (approve && next.digest !== approve.digest)) {
+          !next.digest || next.language !== 'ml' || !next.source ||
+          (next.text && (next.source === 'manual_translation' || replayTool !== (mode === 'replay'))) ||
+          (approve && (next.digest !== approve.digest || !next.approved_by || !next.approved_at))) {
         throw new Error('Invalid draft')
       }
       draft = next
@@ -43,11 +48,11 @@
   {#await request}
     <p role="status">Loading decisions…</p>
   {:then data}
-    {#if data && !data.run_id}
+    {#if mode === 'replay' && data && !data.run_id}
       <h3>Read-only example · Malayalam</h3>
       <blockquote lang="ml">കേസ് SYN-003. എബി പിഎം-ജെഎവൈ ആരോഗ്യ പരിരക്ഷ 70 വയസ്സ് തികഞ്ഞ എല്ലാവർക്കും ലഭ്യമാക്കിയിട്ടുണ്ട്. ഈ മാറ്റം നിങ്ങൾക്ക് ബാധകമാണോ എന്ന് അറിയാൻ നിങ്ങളുടെ കേസ് വർക്കറെ ബന്ധപ്പെടുക.</blockquote>
       <p>Source · English replay template</p>
-      <p>AB PM-JAY coverage has expanded to people aged 70 and over. Please contact your caseworker to check whether the change applies to you.</p>
+      <p>AB PM-JAY now covers people who have reached their 70th birthday, including those who are exactly 70 years old. Please contact your caseworker to check whether this change applies to you.</p>
     {:else if !data?.active}
       <p>Approve the amendment in <a href="#review">Rule review</a> to unlock drafts.</p>
     {:else}
@@ -75,10 +80,16 @@
             <p role="status">Queued for manual Malayalam translation. Approval is unavailable.</p>
           {:else}
             <h3>Malayalam · {draft.case_id}</h3>
-            <p>Replay tool · {draft.source} · Case ID inserted locally</p>
+            <p>{mode === 'live' ? 'Machine translation via Wellknown' : 'Replay tool'} · {draft.source} · Case ID inserted locally</p>
             <blockquote lang="ml">{draft.text}</blockquote>
             {#if !draft.approved_at}
-              <button class="action" onclick={() => prepare(data.run_id, row, draft)}>Approve draft</button>
+              {#if mode === 'live'}
+                <p id="translation-check" class="check"><strong>Check the Malayalam before approval.</strong>
+                  Confirm the AB PM-JAY name and the meaning of the English notice. Coverage includes people
+                  aged exactly 70. Leave the draft unapproved if the wording excludes them or promises eligibility.</p>
+              {/if}
+              <button class="action" aria-describedby={mode === 'live' ? 'translation-check' : undefined}
+                onclick={() => prepare(data.run_id, row, draft)}>Approve draft</button>
             {/if}
           {/if}
           <h3>Approval history</h3>
@@ -96,6 +107,8 @@
   .choose { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-top:24px }
   .choose button { margin:0 }
   label { font-weight:700 }
+  p { overflow-wrap:anywhere }
+  .check { color:#7c4900; background:#fff5df; border-radius:9px; padding:14px 18px }
   blockquote { font-family:'Noto Sans Malayalam',sans-serif; line-height:1.9; overflow-wrap:anywhere }
   button:disabled { opacity:.65; cursor:wait }
 </style>

@@ -4,8 +4,7 @@ package outreach
 import (
 	"context"
 	"errors"
-	"maps"
-	"regexp"
+	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,28 +28,37 @@ func (t Templates) Check() error {
 		return errors.New("outreach: unsupported language or missing English template")
 	}
 	for language, text := range t.Text {
-		if scripts[language] == nil || !t.valid(language, text) {
+		if !validTemplate(language, text) {
 			return errors.New("outreach: invalid template for " + language)
 		}
 	}
 	return nil
 }
 
-var slot = regexp.MustCompile(`\{\{[a-z_]+\}\}`)
+// Only the case identifier has a local substitution. The source and the
+// translation must each contain that one slot exactly once.
+const caseSlot = "{{case_id}}"
 
-func placeholders(text string) (map[string]int, bool) {
-	counts := map[string]int{}
-	remainder := slot.ReplaceAllStringFunc(text, func(key string) string { counts[key]++; return "" })
-	return counts, !strings.ContainsAny(remainder, "{}")
-}
-
-func (t Templates) valid(language, text string) bool {
-	if len(text) > 4096 || !utf8.ValidString(text) || strings.IndexFunc(text, func(r rune) bool { return unicode.Is(scripts[language], r) }) < 0 {
+func validTemplate(language, text string) bool {
+	script := scripts[language]
+	if script == nil || len(text) > 4096 || !utf8.ValidString(text) {
 		return false
 	}
-	want, _ := placeholders(t.Text["en"])
-	got, ok := placeholders(text)
-	return ok && maps.Equal(want, got)
+	before, after, found := strings.Cut(text, caseSlot)
+	if !found || strings.ContainsAny(before+after, "{}") {
+		return false
+	}
+	// A slot name or a digit alone cannot establish the target language.
+	letter := false
+	for _, r := range before + after {
+		if unicode.Is(unicode.Bidi_Control, r) || (unicode.IsControl(r) && r != '\n' && r != '\t') {
+			return false
+		}
+		if unicode.IsLetter(r) && unicode.Is(script, r) {
+			letter = true
+		}
+	}
+	return letter
 }
 
 type Translator struct {
@@ -59,9 +67,19 @@ type Translator struct {
 	Call      func(context.Context, discovery.Provider, string, string) (string, error)
 }
 
+// Live uses the anonymous, pinned tool only when a draft needs translation.
+// Creating the workspace and reopening a draft make no provider requests.
+func Live(t Templates, transport http.RoundTripper) Translator {
+	r := discovery.TranslationResolver(transport)
+	return Translator{Templates: t, Resolver: r, Call: r.TranslateTemplate}
+}
+
 // Translate has no case argument or request headers. Fill placeholders only
 // after the anonymous adapter has returned a validated public template.
 func (t Translator) Translate(ctx context.Context) (string, string) {
+	if t.Templates.Check() != nil {
+		return "", discovery.ManualTranslation
+	}
 	if t.Templates.Language == "en" {
 		return t.Templates.Text["en"], "reviewed template"
 	}
@@ -72,7 +90,7 @@ func (t Translator) Translate(ctx context.Context) (string, string) {
 		}
 		var err error
 		text, err = t.Call(ctx, p, t.Templates.Text["en"], t.Templates.Language)
-		if err != nil || !t.Templates.valid(t.Templates.Language, text) {
+		if err != nil || !validTemplate(t.Templates.Language, text) {
 			return errors.New("manual translation required")
 		}
 		return nil

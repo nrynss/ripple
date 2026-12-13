@@ -1,1 +1,1 @@
-Case {{case_id}}. AB PM-JAY coverage has expanded to people aged 70 and over. Please contact your caseworker to check whether the change applies to you.
+Case {{case_id}}. AB PM-JAY now covers people who have reached their 70th birthday, including those who are exactly 70 years old. Please contact your caseworker to check whether this change applies to you.

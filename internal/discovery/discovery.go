@@ -162,6 +162,8 @@ func (r Resolver) Resolve(ctx context.Context, cap Capability) Result {
 	return out
 }
 
+type selectionKey struct{}
+
 // Use runs a locally supplied adapter once after successful discovery. The
 // adapter must honor ctx and send only an official URL or an unfilled public
 // template. Never use a request-scoped HTTP client or forward its headers.
@@ -172,6 +174,9 @@ func (r Resolver) Use(ctx context.Context, cap Capability, invoke func(context.C
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	// Bind the verified observation to this invocation only. A provider
+	// name alone is insufficient to use a built-in translator.
+	ctx = context.WithValue(ctx, selectionKey{}, *out.Selected)
 	if invoke == nil || ctx.Err() != nil || invoke(ctx, out.Selected.Provider) != nil || ctx.Err() != nil {
 		out.Fallback = DirectRetrieval
 		if cap == Translate {
@@ -223,11 +228,15 @@ func (r Resolver) inspect(ctx context.Context, client *http.Client, cap Capabili
 		if tool.Name != p.Tool {
 			continue
 		}
-		if found || tool.Annotations.DestructiveHint || !compatible(cap, tool.InputSchema) {
+		if found || tool.Annotations.DestructiveHint {
 			return nil, "incompatible tool declaration"
 		}
-		if p == fetchRouter && (c.ID != fetchRecord || t.Current.Hash != fetchSurface || !verifiedDeclaration(tool)) {
-			return nil, "retrieval identity, surface or schema changed"
+		if pin, pinned := builtin[p]; pinned {
+			if c.ID != pin.record || t.Current.Hash != pin.surface || !pin.matches(tool) {
+				return nil, "provider identity, surface or schema changed"
+			}
+		} else if !compatible(cap, tool.InputSchema) {
+			return nil, "incompatible tool declaration"
 		}
 		found = true
 	}

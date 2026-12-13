@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nrynss/keel/sqlite"
+	"github.com/nrynss/ripple/internal/discovery"
 	"github.com/nrynss/ripple/internal/impact"
 )
 
@@ -31,6 +32,22 @@ func (d Draft) digest() string {
 	return fmt.Sprintf("%x", sha256.Sum256(fields))
 }
 
+const replaySource = "demo/translate"
+
+func (t Templates) localBody(caseID string) string {
+	return strings.Replace(t.Text[t.Language], caseSlot, caseID, 1)
+}
+
+// Recheck the local substitution on approval, including drafts reopened
+// after an upgrade. Never contact the translator again to approve a draft.
+func (d Draft) current(t Templates) bool {
+	return d.Source != "" && d.Source != discovery.ManualTranslation &&
+		d.Language == t.Language && d.English == t.Text["en"] && t.Check() == nil &&
+		(d.Source != replaySource || d.Text == t.localBody(d.CaseID)) &&
+		d.CaseID != "" && strings.Count(d.Text, d.CaseID) == 1 &&
+		validTemplate(d.Language, strings.Replace(d.Text, d.CaseID, caseSlot, 1))
+}
+
 func Init(ctx context.Context, db *sqlite.DB) error {
 	_, err := db.Writer().ExecContext(ctx, `CREATE TABLE IF NOT EXISTS outreach_drafts (
  decision_id TEXT PRIMARY KEY REFERENCES decisions(id),run_id TEXT NOT NULL,case_id TEXT NOT NULL,
@@ -49,7 +66,11 @@ func Review(ctx context.Context, db *sqlite.DB, t Translator, runID, caseID, dec
 	var created Draft
 	if approval == nil {
 		var existing bool
-		if err := db.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM outreach_drafts WHERE decision_id=?)", decisionID).Scan(&existing); err != nil {
+		// Preserve approved history across template changes. An unapproved
+		// draft made from obsolete wording must be regenerated on open.
+		if err := db.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outreach_drafts
+ WHERE decision_id=? AND (approved_at IS NOT NULL OR (english=? AND language=? AND (source<>? OR body=?))))`,
+			decisionID, t.Templates.Text["en"], t.Templates.Language, replaySource, t.Templates.localBody(caseID)).Scan(&existing); err != nil {
 			return Draft{}, err
 		}
 		if !existing {
@@ -59,7 +80,10 @@ func Review(ctx context.Context, db *sqlite.DB, t Translator, runID, caseID, dec
 				return Draft{}, ErrUnavailable
 			}
 			template, source := t.Translate(ctx)
-			created = Draft{RunID: runID, CaseID: caseID, DecisionID: decisionID, Source: source, Language: t.Templates.Language, English: t.Templates.Text["en"], Text: strings.ReplaceAll(template, "{{case_id}}", caseID)}
+			created = Draft{RunID: runID, CaseID: caseID, DecisionID: decisionID, Source: source, Language: t.Templates.Language, English: t.Templates.Text["en"], Text: strings.Replace(template, caseSlot, caseID, 1)}
+			if !created.current(t.Templates) {
+				created.Text, created.Source = "", discovery.ManualTranslation
+			}
 			created.Digest = created.digest()
 		}
 	}
@@ -73,7 +97,10 @@ func Review(ctx context.Context, db *sqlite.DB, t Translator, runID, caseID, dec
 	}
 	if created.Digest != "" {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO outreach_drafts(decision_id,run_id,case_id,source,language,english,body,digest)
-  VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(decision_id) DO NOTHING`, decisionID, runID, caseID, created.Source, created.Language, created.English, created.Text, created.Digest); err != nil {
+  VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(decision_id) DO UPDATE SET
+ source=excluded.source,language=excluded.language,english=excluded.english,body=excluded.body,digest=excluded.digest
+ WHERE approved_at IS NULL AND (english<>excluded.english OR language<>excluded.language
+  OR (source=? AND body<>excluded.body))`, decisionID, runID, caseID, created.Source, created.Language, created.English, created.Text, created.Digest, replaySource); err != nil {
 			return Draft{}, err
 		}
 	}
@@ -84,7 +111,7 @@ func Review(ctx context.Context, db *sqlite.DB, t Translator, runID, caseID, dec
 		return Draft{}, ErrUnavailable
 	}
 	if approval != nil {
-		if d.Text == "" || approval.Digest != d.Digest || approval.Reviewer == "" || d.ApprovedAt != "" {
+		if !d.current(t.Templates) || approval.Digest != d.Digest || approval.Reviewer == "" || d.ApprovedAt != "" {
 			return Draft{}, ErrUnavailable
 		}
 		d.ApprovedBy = approval.Reviewer
