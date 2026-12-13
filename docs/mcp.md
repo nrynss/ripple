@@ -45,7 +45,7 @@ same ownership checks, verified manifest and run ID.
 | list_pending_amendments | `{}` | Pending or blocked candidate references |
 | get_amendment_diff | `{}` | Baseline, candidate, clauses and tests |
 | get_impact_preview | `{}` | Run ID, counts, mode and active flag |
-| explain_case | `{"run_id":"<run>","case_id":"SYN-003"}` | Decision, both traces and cited evidence |
+| explain_case | `{"run_id":"<run>","case_id":"SYN-003"}` | Decision, both traces and cited evidence, plus reviewer `guidance` when the active scheme supplies it (Ireland; absent for PM-JAY) |
 | list_stale_decisions | `{}` | Unresolved holds for the active owned run |
 | draft_outreach | `{"run_id":"<run>","case_id":"SYN-003","decision_id":"<decision>"}` | Malayalam draft or manual queue |
 | get_policy_history | `{}` | The two replay versions, commit IDs and activation status |

@@ -207,6 +207,50 @@ pairs at the sixth and eighth birthdays; an inclusive-bound mutant
 binary passes both this scheme (11 August 2023) and PM-JAY (29 October 2024)
 in `tests/e2e`.
 
+## Registration guidance (T9.7, #69)
+
+The case detail shows the reviewer why a family needs registration
+guidance, or why an existing card continues, before they speak to the
+family. This is the optional `Guidance` capability in
+`scheme.GuidanceAdapter`; the Ireland adapter implements it and PM-JAY does
+not, so the PM-JAY panel stays absent. Guidance is reviewer advice only:
+it never changes the eligibility verdict, and neither policy reads
+`under_six_card`. It uses only the documented facts on the synthetic
+record (`date_of_birth`, `under_six_card`, `other_route`) at the scheme
+evaluation date, 11 August 2023. Missing or malformed facts yield
+`unclear`, never a guessed `register` or `extended`.
+
+| Follow-up | When | Evidence |
+|---|---|---|
+| `register` | Under 6 without a card; 6 or 7 without a card; or 6 or 7 with a card whose sixth birthday was before 1 July 2023 | The release: a child who turned 6 before 1 July 2023 "would need to be registered for an Under 8s GP visit card"; the HSE under-8s page for registration itself |
+| `extended` | 6 or 7 with a card whose sixth birthday was on or after 1 July 2023 | The release: children who turned 6 after 1 July 2023 "will have their cards extended automatically by the HSE". The 1 July case itself is included on the strength of the release notes ("valid up to Saturday 1 July 2023, will be automatically extended"), which support but do not settle it — the same assumption as the answer key above |
+| `none` | Covered another way (`other_route`); under 6 with a current card; or 8 or older, where this change does not apply (separate general routes exist for older ages) | The HSE under-8s page: a child with a medical card does not need to register. The other-route generalisation is the assumption stated above |
+| `unclear` | Date of birth missing or unreadable, and no other route | No documented basis to advise either way |
+
+Extended guidance says plainly that the family does not need to register
+for this change. Register and extended guidance link to the
+[HSE under-8s page](https://www2.hse.ie/services/schemes-allowances/gp-visit-cards/under-8s/);
+`none` and `unclear` carry no link.
+
+The family-facing draft stays the one reviewed English template, which
+already hedges both outcomes ("check whether your child needs to be
+registered … or will have an existing card extended automatically"). Code
+never generates per-case family wording: the guidance tells the caseworker
+which branch the template's condition resolves to. Locales the checker
+cannot verify (`en` and `ml` scripts only) fall back to the labelled
+manual-translation queue, whose drafts cannot be approved; no Irish-language
+template is added, so the manual queue is the supported path there. A
+translator — reviewed template, replay or live provider — only ever
+receives the English template with `{{case_id}}` intact; the case
+identifier is filled locally afterwards, and tests pin that no case facts
+appear in provider requests.
+
+Evidence run offline on 13 December 2026: `TestIrelandGuidanceMatchesAnswers`
+reproduces all 200 hand-labelled follow-ups, the boundary table covers the
+sixth and eighth birthdays and the 1 July cut-over pair, and the HTTP
+tests exercise the detail panel data, MCP `explain_case`, holds, stale
+decisions and draft approval for both schemes.
+
 ## Personal data
 
 The archive holds published legislation, an agreement and public service pages.

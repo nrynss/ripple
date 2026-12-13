@@ -86,7 +86,10 @@ and layout versions are refused, so it cannot carry code or expressions. A
    the rule, then record its digest with `sha256sum`.
 2. Write an `Adapter`, as in [pmjay.go](../internal/scheme/pmjay.go). It supplies
    the drafting instructions, the recorded release for replay, and the
-   official `Source` the monitor polls.
+   official `Source` the monitor polls. An adapter may also implement the
+   optional `GuidanceAdapter`: scheme-owned reviewer guidance (why a family
+   needs registration help, or why an existing card continues) shown on the
+   case detail. Schemes without it, PM-JAY today, show no guidance panel.
 3. Add the scheme to `Builtin` in the same file, and its files to
    [fixtures.go](../fixtures.go).
 4. Run `go test ./internal/scheme ./internal/evalrun`.
