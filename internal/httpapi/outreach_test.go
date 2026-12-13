@@ -68,6 +68,11 @@ func TestDraftApproval(t *testing.T) {
 		draft.ApprovedAt != "" || draft.Digest == edited.Digest || draft.English != a.scheme.Templates.Text["en"] {
 		t.Fatalf("draft %+v", draft)
 	}
+	// The second locale is exercised exactly: the reviewed Malayalam
+	// template with the synthetic case ID filled in locally, once.
+	if want := strings.Replace(a.scheme.Templates.Text["ml"], "{{case_id}}", "SYN-003", 1); draft.Text != want {
+		t.Fatalf("ml draft text %q, want %q", draft.Text, want)
+	}
 	request(t, s, "alice", "POST", path+"/approve", "stale-version", stale, 409)
 	approve := `{"decision_id":"` + decision + `","digest":"` + draft.Digest + `"}`
 	request(t, s, "alice", "POST", path+"/approve", "wrong", strings.ReplaceAll(approve, draft.Digest, "wrong"), 409)

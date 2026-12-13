@@ -47,6 +47,7 @@ func TestTranslateTemplate(t *testing.T) {
 				surface = strings.Repeat("a", 64)
 			}
 			posts := 0
+			var bodies []string
 			r := TranslationResolver(transport(func(req *http.Request) (*http.Response, error) {
 				if _, ok := req.Context().Deadline(); !ok || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" {
 					t.Fatal("missing timeout or leaked credentials")
@@ -78,9 +79,11 @@ func TestTranslateTemplate(t *testing.T) {
 						Arguments map[string]string
 					}
 				}
-				if req.Method != "POST" || json.NewDecoder(req.Body).Decode(&call) != nil {
+				raw, readErr := io.ReadAll(req.Body)
+				if req.Method != "POST" || readErr != nil || json.Unmarshal(raw, &call) != nil {
 					t.Fatal("invalid request")
 				}
+				bodies = append(bodies, string(raw))
 				switch call.Method {
 				case "initialize":
 					if tc.name == "redirect" {
@@ -145,6 +148,14 @@ func TestTranslateTemplate(t *testing.T) {
 			if tc.name == "ok" {
 				if result.Selected == nil || result.Fallback != "" || text != translated {
 					t.Fatal(result)
+				}
+				// No private facts cross the provider boundary: every raw
+				// request body carries only the public template, with its
+				// {{case_id}} placeholder intact and no case identifier or
+				// date of birth anywhere.
+				joined := strings.Join(bodies, "\n")
+				if !strings.Contains(joined, english) || strings.Contains(joined, "SYN-") || strings.Contains(joined, "1954") {
+					t.Fatalf("provider requests leaked case facts: %q", joined)
 				}
 			} else if result.Fallback != ManualTranslation || text != "" {
 				t.Fatal(result)

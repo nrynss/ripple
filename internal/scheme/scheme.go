@@ -30,6 +30,27 @@ type Adapter interface {
 	Source() monitor.Source
 }
 
+// Guidance is reviewer-facing follow-up advice for one case: why a family
+// needs registration guidance, or why an existing card continues. It is
+// derived from the case's documented facts only and never changes the
+// eligibility verdict. FollowUp is one of register, extended, none or
+// unclear, as labelled by the scheme that supplies it.
+type Guidance struct {
+	FollowUp  string `json:"follow_up"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Link      string `json:"link,omitempty"`
+	LinkLabel string `json:"link_label,omitempty"`
+}
+
+// GuidanceAdapter is optional. A scheme whose adapter implements it can
+// explain, in its own locale resources, the follow-up a reviewer owes a
+// family. Schemes without it (PM-JAY today) return ok=false and show no
+// guidance panel; their guidance remains the outreach template and traces.
+type GuidanceAdapter interface {
+	Guidance(facts map[string]any, evaluationDate string) (Guidance, bool)
+}
+
 type Recording struct {
 	Source    []byte // the archived official bytes
 	Rule      []byte // the reviewed amendment drafted from them
@@ -135,6 +156,16 @@ func (s Scheme) Instructions() agent.Instructions {
 }
 
 func (s Scheme) Recording() (Recording, error) { return s.Adapter.Recording(s.files) }
+
+// Guidance returns the adapter's reviewer guidance for one case's facts at
+// this scheme's evaluation date, or ok=false when the adapter supplies none.
+func (s Scheme) Guidance(facts map[string]any) (Guidance, bool) {
+	adapter, ok := s.Adapter.(GuidanceAdapter)
+	if !ok {
+		return Guidance{}, false
+	}
+	return adapter.Guidance(facts, s.EvaluationDate)
+}
 
 // Source routes monitoring to this scheme's official source. A scheme
 // loaded only for offline evaluation has no adapter and no source to poll;

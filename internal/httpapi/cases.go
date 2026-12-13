@@ -12,6 +12,7 @@ import (
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/policy"
+	"github.com/nrynss/ripple/internal/scheme"
 )
 
 func (a *API) activeRun(ctx context.Context, st *schemeState) (string, error) {
@@ -99,6 +100,10 @@ func (a *API) impactFor(ctx context.Context, st *schemeState, u Reviewer) (impac
 type caseView struct {
 	RunID string  `json:"run_id"`
 	Birth *string `json:"date_of_birth"`
+	// Guidance is the scheme's reviewer follow-up advice, when its adapter
+	// supplies any. It describes the family, not the run, so preview and
+	// active runs carry the same guidance.
+	Guidance *scheme.Guidance `json:"guidance,omitempty"`
 	impact.Explanation
 }
 
@@ -135,10 +140,10 @@ func (a *API) caseFor(ctx context.Context, st *schemeState, u Reviewer, id, case
 	if err != nil {
 		return caseView{}, errors.New("unavailable")
 	}
-	var cases []struct {
-		ID    string
-		Birth *string `json:"date_of_birth"`
-	}
+	// Cases were validated against the manifest at Load, so the rows can be
+	// read as plain facts for the scheme's guidance. Index alignment with
+	// the comparison is still checked before any fact is trusted.
+	var cases []map[string]any
 	if json.Unmarshal(st.scheme.Cases, &cases) != nil {
 		return caseView{}, errors.New("unavailable")
 	}
@@ -146,10 +151,16 @@ func (a *API) caseFor(ctx context.Context, st *schemeState, u Reviewer, id, case
 		if c.ID != caseID {
 			continue
 		}
-		if i >= len(cases) || cases[i].ID != caseID {
+		if i >= len(cases) || cases[i]["id"] != caseID {
 			return caseView{}, impact.ErrUnverified
 		}
-		view := caseView{RunID: id, Birth: cases[i].Birth}
+		view := caseView{RunID: id}
+		if dob, ok := cases[i]["date_of_birth"].(string); ok {
+			view.Birth = &dob
+		}
+		if guidance, ok := st.scheme.Guidance(cases[i]); ok {
+			view.Guidance = &guidance
+		}
 		if active == id {
 			view.Explanation, err = impact.Explain(ctx, a.db, id, caseID)
 			if err != nil {
