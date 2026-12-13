@@ -53,6 +53,13 @@ func (a *API) boundState(w http.ResponseWriter, r *http.Request) (*schemeState, 
 	return st, true
 }
 
+func (st *schemeState) extractionContext() context.Context {
+	if e := st.extractionCtx.Load(); e != nil {
+		return e.ctx
+	}
+	return nil
+}
+
 func (a *API) mirror(st *schemeState) {
 	a.scheme = st.scheme
 	a.monitor = st.monitor
@@ -60,9 +67,11 @@ func (a *API) mirror(st *schemeState) {
 	a.translator = st.translator
 	a.archive = st.archive
 	a.amendment = &st.amendment
-	a.extraction = st.extractionCtx
-	a.stopExtraction = st.stopExtraction
-	a.watch = st.watch
+	a.extraction = st.extractionContext()
+	if e := st.extractionCtx.Load(); e != nil {
+		a.stopExtraction = e.stop
+	}
+	a.watch = st.watch.Load()
 }
 
 // buildState constructs one scheme's retained state. The history trust is
@@ -83,27 +92,35 @@ func (a *API) buildState(ctx context.Context, s scheme.Scheme) (*schemeState, er
 	return st, nil
 }
 
-// activateState makes st the active state: it swaps the binding, starts the
-// state's poller and, in live mode, its extraction watcher. The first live
-// activation restores any saved draft; later activations only mint a fresh
-// extraction context, because the retained state already holds its draft.
+// activateState makes st the active state. The state's poller and, in live
+// mode, its extraction context are started and freshened BEFORE the binding
+// is published, so a request that binds to st can never observe a nil or
+// cancelled watcher/extraction context from a state that is not ready yet
+// (first activation) or still holds the previous activation's cancelled
+// contexts (switch-back). The first live activation restores any saved
+// draft; later activations only mint a fresh extraction context, because the
+// retained state already holds its draft. On failure the partially started
+// state is cleaned up and the previously active binding is left untouched;
+// the caller (switchTo) is responsible for re-activating the old state.
 func (a *API) activateState(st *schemeState) error {
-	a.activePtr.Store(st)
-	a.mirror(st)
 	a.startPoller(st)
-	a.mirror(st)
 	if a.mode == ModeLive {
 		if !st.restored {
 			if err := a.openExtraction(st); err != nil {
+				a.deactivateState(st)
 				return err
 			}
 			st.restored = true
-		} else if st.extractionCtx == nil || st.extractionCtx.Err() != nil {
-			st.extractionCtx, st.stopExtraction = context.WithCancel(a.root)
+		} else if e := st.extractionCtx.Load(); e == nil || e.ctx == nil || e.ctx.Err() != nil {
+			if e != nil && e.stop != nil {
+				e.stop()
+			}
+			ctx, cancel := context.WithCancel(a.root)
+			st.extractionCtx.Store(&extractionContext{ctx, cancel})
 		}
-		a.extraction = st.extractionCtx
-		a.stopExtraction = st.stopExtraction
 	}
+	a.activePtr.Store(st)
+	a.mirror(st)
 	return nil
 }
 
@@ -112,24 +129,24 @@ func (a *API) activateState(st *schemeState) error {
 // against its rows, and an in-flight extraction ends interrupted through its
 // cancelled context while its saved draft stays retained for switch-back.
 func (a *API) deactivateState(st *schemeState) {
-	if st.watch != nil {
-		if st.watch.stop != nil {
-			st.watch.stop()
+	if w := st.watch.Load(); w != nil {
+		if w.stop != nil {
+			w.stop()
 		}
-		st.watch.done.Wait()
+		w.done.Wait()
 	}
 	if st.stopPoll != nil {
 		st.stopPoll()
 	}
-	if st.stopExtraction != nil {
-		st.stopExtraction()
+	if e := st.extractionCtx.Load(); e != nil && e.stop != nil {
+		e.stop()
 	}
 }
 
 func (a *API) startPoller(st *schemeState) {
 	ctx, cancel := context.WithCancel(a.root)
 	w := &watcher{ctx: ctx, stop: cancel}
-	st.watch = w
+	st.watch.Store(w)
 	st.stopPoll = cancel
 	if a.mode != ModeLive || a.live.PollEvery <= 0 {
 		return

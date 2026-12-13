@@ -62,8 +62,8 @@ type sourceView struct {
 
 func (a *API) source(ctx context.Context, st *schemeState) (sourceView, error) {
 	every := time.Duration(0)
-	if st.watch != nil {
-		every = st.watch.every
+	if w := st.watch.Load(); w != nil {
+		every = w.every
 	}
 	v := sourceView{Mode: a.mode, EverySeconds: int(every.Seconds()), Documents: []sourceDocument{}}
 	var err error
@@ -87,7 +87,11 @@ func (a *API) source(ctx context.Context, st *schemeState) (sourceView, error) {
 // checkSource runs one check for any caller. A partial check still returns what
 // it found, with its failures counted in the last check.
 func (a *API) checkSource(ctx context.Context, st *schemeState) (sourceView, error) {
-	_, failure := st.monitor.Refresh(st.watch.ctx)
+	watchCtx := ctx
+	if w := st.watch.Load(); w != nil && w.ctx != nil {
+		watchCtx = w.ctx
+	}
+	_, failure := st.monitor.Refresh(watchCtx)
 	if limited, ok := errors.AsType[monitor.Limited](failure); ok {
 		return sourceView{}, limited
 	}

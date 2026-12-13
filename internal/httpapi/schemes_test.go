@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nrynss/keel/sandbox"
+	"github.com/nrynss/keel/sandbox/sandcovery"
 	"github.com/nrynss/ripple/internal/history"
 	"github.com/nrynss/ripple/internal/impact"
 	"github.com/nrynss/ripple/internal/scheme"
@@ -42,6 +45,40 @@ func multiWorkspace(t *testing.T, dir string) (*API, *httptest.Server, func()) {
 	cfg := Config{Scheme: pmjayScheme, Schemes: registry, DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant",
 		Reviewers: map[string]string{"alice": password, "bob": password}, MCPTokens: map[string]string{"alice": strings.Repeat("a", 32)},
 		Evaluator: []byte("offline-fixture"), Mode: ModeReplay}
+	a, err := Open(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(a.Handler())
+	return a, srv, func() { srv.Close(); a.Close(); db.Close(); h.Close() }
+}
+
+// liveMultiWorkspace is multiWorkspace in live mode: both schemes built
+// against the fake official/model transport, so extraction starts and
+// release verification exercise the live watcher/extraction contexts.
+func liveMultiWorkspace(t *testing.T, dir string) (*API, *httptest.Server, func()) {
+	t.Helper()
+	registry, err := scheme.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pmjayScheme, err := registry.Get(scheme.PMJAY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := history.Open(t.Context(), filepath.Join(dir, "policy.doltlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), filepath.Join(dir, "operations.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &official{text: quote}
+	cfg := Config{Scheme: pmjayScheme, Schemes: registry, DB: db, History: h, Directory: filepath.Join(dir, "docs"), Tenant: "tenant",
+		Reviewers: map[string]string{"alice": password, "bob": password}, MCPTokens: map[string]string{"alice": strings.Repeat("a", 32)},
+		Evaluator: []byte("offline-fixture"), Mode: ModeLive,
+		Live: Live{OpenCodeAPIKey: providerCanary, Transport: o, Sandcovery: sandcovery.Config{APIKey: providerCanary, HTTPClient: &http.Client{Transport: &cloud{}}}}}
 	a, err := Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -491,6 +528,89 @@ func TestSchemeStorageMigration(t *testing.T) {
 	}
 	if len(schemes) != 2 || schemes[0] != scheme.Ireland || schemes[1] != scheme.PMJAY {
 		t.Fatalf("owners for key1 after migration %+v", schemes)
+	}
+}
+
+// TestConcurrentSwitchWithBoundRequests is the regression test for the
+// activation-ordering race: a request binding to a scheme in the window
+// between publishing it active and starting its poller/extraction watcher
+// used to dereference a nil (first activation) or stale cancelled
+// (switch-back) context, and a running extraction re-read the state's
+// extraction context while a switch-back replaced it. Hammering the verify
+// endpoint (st.watch.ctx) and amendment extraction starts (st.extractionCtx)
+// from goroutines while the main goroutine switches schemes repeatedly must
+// produce only ordinary statuses: no dropped connections (handler panic),
+// no 500s, and no data race under -race.
+func TestConcurrentSwitchWithBoundRequests(t *testing.T) {
+	_, s, stop := liveMultiWorkspace(t, t.TempDir())
+	defer stop()
+
+	var verifyBad, amendBad, served atomic.Int32
+	var wg sync.WaitGroup
+	stopHammer := make(chan struct{})
+	hammer := func(name, path, body string, allowed map[int]bool, bad *atomic.Int32) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			client := &http.Client{Timeout: 5 * time.Second}
+			for i := 0; ; i++ {
+				select {
+				case <-stopHammer:
+					return
+				default:
+				}
+				req, err := http.NewRequest("POST", s.URL+path, strings.NewReader(body))
+				if err != nil {
+					bad.Add(1)
+					return
+				}
+				req.SetBasicAuth("alice", password)
+				req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", name, i))
+				res, err := client.Do(req)
+				if err != nil {
+					// A handler panic drops the connection; net/http recovers
+					// per-connection, so this is how a nil watcher shows up.
+					bad.Add(1)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				res.Body.Close()
+				served.Add(1)
+				if !allowed[res.StatusCode] {
+					bad.Add(1)
+				}
+			}
+		}()
+	}
+	// Verify dereferences the bound state's watcher context before looking
+	// the release up; a missing digest is an ordinary 404 (429 while a
+	// concurrent verify holds the single allowance).
+	hammer("verify", "/api/monitor/123/"+strings.Repeat("0", 64)+"/verify", "",
+		map[int]bool{404: true, 429: true}, &verifyBad)
+	// Extraction starts capture the bound state's extraction context for the
+	// goroutine. PM-JAY accepts the release (202, then 409 while busy or
+	// once decided); Ireland refuses the PIB-shaped ID (400).
+	hammer("amend", "/api/amendments", ask,
+		map[int]bool{202: true, 400: true, 409: true}, &amendBad)
+
+	ids := []string{scheme.Ireland, scheme.PMJAY}
+	for i := range 16 {
+		switchTo(t, s, ids[i%2], 200)
+	}
+	close(stopHammer)
+	wg.Wait()
+	if n := verifyBad.Load(); n != 0 {
+		t.Fatalf("verify hammer saw %d panic/error/unexpected responses", n)
+	}
+	if n := amendBad.Load(); n != 0 {
+		t.Fatalf("amendment hammer saw %d panic/error/unexpected responses", n)
+	}
+	if n := served.Load(); n < 10 {
+		t.Fatalf("hammer only served %d requests; too few to exercise the race", n)
+	}
+	switchTo(t, s, scheme.PMJAY, 200)
+	if v, _ := view(t, s); v.Scheme != scheme.PMJAY {
+		t.Fatalf("workspace after hammering %+v", v)
 	}
 }
 

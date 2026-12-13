@@ -54,20 +54,31 @@ type Config struct {
 // is retained for the life of the process so switching back restores its
 // amendment, monitor and drafts without rebuilding. Switching never mutates
 // a built state; handlers and jobs capture the state active at their start.
+// extractionContext couples an extraction context with its cancel func so
+// the pair is published atomically: a switch-back can freshen it while an
+// older extraction still runs against the context it captured at start.
+type extractionContext struct {
+	ctx  context.Context
+	stop context.CancelFunc
+}
+
 type schemeState struct {
-	owner          *API
-	scheme         scheme.Scheme
-	monitor        *monitor.Monitor
-	extractor      agent.Client
-	translator     outreach.Translator
-	amendment      atomic.Pointer[amendment]
-	archive        documents.Archive
-	gaps           []Gap
-	watch          *watcher
-	stopPoll       func()
-	extractionCtx  context.Context
-	stopExtraction context.CancelFunc
-	restored       bool // live extraction restore has run for this state
+	owner      *API
+	scheme     scheme.Scheme
+	monitor    *monitor.Monitor
+	extractor  agent.Client
+	translator outreach.Translator
+	amendment  atomic.Pointer[amendment]
+	archive    documents.Archive
+	gaps       []Gap
+	// watch and extractionCtx are replaced on every (re)activation. Requests
+	// bound to this state read them concurrently with a switch, so they are
+	// published atomically and only switched before the state is (re)published
+	// as active (see activateState).
+	watch         atomic.Pointer[watcher]
+	stopPoll      func()
+	extractionCtx atomic.Pointer[extractionContext]
+	restored      bool // live extraction restore has run for this state
 }
 
 type API struct {

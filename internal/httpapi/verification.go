@@ -61,7 +61,11 @@ func (a *API) verifyRelease(w http.ResponseWriter, r *http.Request, _ Reviewer) 
 
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	stop := context.AfterFunc(st.watch.ctx, cancel)
+	watchCtx := ctx
+	if w := st.watch.Load(); w != nil && w.ctx != nil {
+		watchCtx = w.ctx
+	}
+	stop := context.AfterFunc(watchCtx, cancel)
 	defer stop()
 	d, err := st.monitor.Find(ctx, r.PathValue("digest"))
 	if err != nil || d.ID != r.PathValue("id") {

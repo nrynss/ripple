@@ -82,7 +82,8 @@ func (a *API) openExtraction(st *schemeState) error {
 			return err
 		}
 	}
-	st.extractionCtx, st.stopExtraction = context.WithCancel(ctx)
+	ectx, cancel := context.WithCancel(ctx)
+	st.extractionCtx.Store(&extractionContext{ectx, cancel})
 	return nil
 }
 
@@ -255,9 +256,14 @@ func (a *API) extract(w http.ResponseWriter, r *http.Request, u Reviewer) {
 		return
 	}
 	a.records.active.Add(1)
+	// Capture the extraction context now, under the lock, and hand it to the
+	// goroutine. Re-reading st.extractionCtx inside the goroutine would race
+	// a concurrent switch-back freshening it and could pair this extraction
+	// with the next activation's context (or a nil one before first publish).
+	exCtx := st.extractionContext()
 	go func() {
 		defer a.records.active.Done()
-		a.runExtraction(st, id, req.Release, req.EffectiveFrom)
+		a.runExtraction(st, exCtx, id, req.Release, req.EffectiveFrom)
 	}()
 	respond(w, 202, map[string]string{"id": id})
 }
@@ -272,14 +278,17 @@ func (st *schemeState) unusable(effectiveFrom string) string {
 	return ""
 }
 
-func (a *API) runExtraction(st *schemeState, id, release, effectiveFrom string) {
-	ctx, cancel := context.WithTimeout(st.extractionCtx, extractionTimeout)
+func (a *API) runExtraction(st *schemeState, exCtx context.Context, id, release, effectiveFrom string) {
+	if exCtx == nil {
+		exCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(exCtx, extractionTimeout)
 	defer cancel()
 	// Record the outcome even while shutting down. Close waits for this.
-	save, stop := context.WithTimeout(context.WithoutCancel(st.extractionCtx), extractionTimeout+time.Minute)
+	save, stop := context.WithTimeout(context.WithoutCancel(exCtx), extractionTimeout+time.Minute)
 	defer stop()
 	r := a.readRelease(st, ctx, save, id, release, effectiveFrom)
-	if st.extractionCtx.Err() != nil && r.Status != agent.Reviewed {
+	if exCtx.Err() != nil && r.Status != agent.Reviewed {
 		r.Status, r.Reason = interrupted, "the service stopped before this finished"
 	}
 	if r.Status == agent.Reviewed {
