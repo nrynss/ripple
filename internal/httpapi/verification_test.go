@@ -65,8 +65,16 @@ func TestVerifyOnlyExplicitArchivedRelease(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	request(t, s, "alice", "POST", path, "three", "", 429)
-	if site.calls.Load() != 2 || inbox(t, s).Documents[0] != doc {
-		t.Fatal("verification changed the official source")
+	if calls := site.calls.Load(); calls != 2 {
+		t.Fatalf("expected only the listing and release reads, got %d requests", calls)
+	}
+	// Decoding the same +05:30 timestamp twice outside India can allocate
+	// distinct fixed zones. Compare instants rather than location pointers.
+	after := inbox(t, s).Documents[0]
+	if after.ID != doc.ID || after.URL != doc.URL || after.SHA256 != doc.SHA256 ||
+		after.Status != doc.Status || after.Excerpt != doc.Excerpt ||
+		!after.PublishedAt.Equal(doc.PublishedAt) || !after.DiscoveredAt.Equal(doc.DiscoveredAt) {
+		t.Fatalf("verification changed the official source: before %+v, after %+v", doc, after)
 	}
 
 	_, replay, closeReplay := workspace(t, t.TempDir())
