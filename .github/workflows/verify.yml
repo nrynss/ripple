@@ -49,6 +49,12 @@ jobs:
           ./ripple-eval run
           sha256sum -c hashes
           jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json
+          stage2=$(mktemp -d)
+          cp schemes/ireland/scheme.json schemes/ireland/old-policy.json schemes/ireland/new-policy.json schemes/ireland/tests.json testdata/cases/ireland/cases.json "$stage2"
+          cp "$stage/ripple-eval" "$stage2"
+          cd "$stage2"
+          ./ripple-eval run
+          jq -e '.status == "pass" and (.comparison.changes | length) == 200' results.json
 
   # Runs beside the tests because it takes longer than all of them together.
   package:

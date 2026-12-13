@@ -1,0 +1,146 @@
+[
+  {
+    "id": "SYN-001",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1956-03-04"
+  },
+  {
+    "id": "SYN-002",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "2015-04-10"
+  },
+  {
+    "id": "SYN-003",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1961-01-01"
+  },
+  {
+    "id": "SYN-004",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1961-01-02"
+  },
+  {
+    "id": "SYN-005",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": null
+  },
+  {
+    "id": "SYN-006",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": null
+  },
+  {
+    "id": "SYN-007",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1960-06-30"
+  },
+  {
+    "id": "SYN-008",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "1940-01-01"
+  },
+  {
+    "id": "SYN-009",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "2000-01-01"
+  },
+  {
+    "id": "SYN-010",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1959-12-31"
+  },
+  {
+    "id": "SYN-011",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "1961-01-02"
+  },
+  {
+    "id": "SYN-012",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1961-06-15"
+  },
+  {
+    "id": "SYN-013",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": null
+  },
+  {
+    "id": "SYN-014",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "1990-09-09"
+  },
+  {
+    "id": "SYN-015",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1950-05-05"
+  },
+  {
+    "id": "SYN-016",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "2010-01-01"
+  },
+  {
+    "id": "SYN-017",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "1960-01-01"
+  },
+  {
+    "id": "SYN-018",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1960-01-01"
+  },
+  {
+    "id": "SYN-019",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1962-01-01"
+  },
+  {
+    "id": "SYN-020",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": null
+  },
+  {
+    "id": "SYN-021",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1948-11-11"
+  },
+  {
+    "id": "SYN-022",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": "1957-02-28"
+  },
+  {
+    "id": "SYN-023",
+    "synthetic": true,
+    "resident": true,
+    "date_of_birth": "2024-06-01"
+  },
+  {
+    "id": "SYN-024",
+    "synthetic": true,
+    "resident": false,
+    "date_of_birth": null
+  }
+]

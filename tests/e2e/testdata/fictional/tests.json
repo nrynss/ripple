@@ -1,0 +1,117 @@
+{
+  "evaluation_date": "2026-01-01",
+  "checks": [
+    {
+      "id": "SYN-F001",
+      "synthetic": true,
+      "resident": true,
+      "date_of_birth": "2010-05-01",
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F002",
+      "synthetic": true,
+      "resident": true,
+      "date_of_birth": "1961-01-01",
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F003",
+      "synthetic": true,
+      "resident": true,
+      "date_of_birth": null,
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F004",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1961-01-01",
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F005",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1961-01-02",
+      "old": "ineligible",
+      "new": "ineligible"
+    },
+    {
+      "id": "SYN-F006",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1960-01-01",
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F007",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1960-12-31",
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F008",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1990-06-15",
+      "old": "ineligible",
+      "new": "ineligible"
+    },
+    {
+      "id": "SYN-F009",
+      "synthetic": true,
+      "resident": true,
+      "date_of_birth": "1950-01-01",
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F010",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": null,
+      "old": "ineligible",
+      "new": "unknown"
+    },
+    {
+      "id": "SYN-F011",
+      "synthetic": true,
+      "resident": true,
+      "date_of_birth": "2020-01-01",
+      "old": "eligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F012",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1961-12-01",
+      "old": "ineligible",
+      "new": "ineligible"
+    },
+    {
+      "id": "SYN-F013",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1956-06-15",
+      "old": "ineligible",
+      "new": "eligible"
+    },
+    {
+      "id": "SYN-F014",
+      "synthetic": true,
+      "resident": false,
+      "date_of_birth": "1945-03-03",
+      "old": "ineligible",
+      "new": "eligible"
+    }
+  ]
+}

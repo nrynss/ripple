@@ -1,0 +1,21 @@
+{
+  "version": "ferry-baseline",
+  "effective_from": "2025-01-01",
+  "fields": {
+    "resident": "boolean",
+    "date_of_birth": "date"
+  },
+  "evidence": {
+    "baseline": {
+      "passage": "Residents of the island district travel on the ferry at the standard fare.",
+      "source_sha256": "87263c6b43a1beb46c5454dc73fb6639046e986827daf1f5ca0e66fff0eb874a",
+      "location": "tests/e2e/testdata/fictional/evidence.txt, fictional baseline announcement"
+    }
+  },
+  "expression": {
+    "op": "eq",
+    "field": "resident",
+    "value": true,
+    "clause_id": "baseline"
+  }
+}
