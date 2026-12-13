@@ -77,12 +77,12 @@ as follows:
    historical excerpt; the archive labels which.
 3. **Agent extraction** drafts a typed candidate rule from the archived
    text and an independent review call must return `VERIFIED` before
-   anything is stored. The provider differs by path: in the live traces
-   the model is live (India #59 from the pinned PIB excerpt; Ireland #71
+   a proposal reaches policy history. The live traces use
+   the live model (India #59 from the pinned PIB excerpt; Ireland #71
    from fresh gov.ie HTML, after earlier pinned-text attempts were
    refused), while the workspace replay uses recorded/simulated
    providers. Drafts that are refused stay visible to the reviewer as
-   refused; they never become candidates.
+   refused. They never reach approval.
 4. **Policy history (DoltLite)** stores the candidate on a per-scheme
    branch. Local checks verify every citation against the archive bytes.
 5. **Evaluator (offline binary)** compares the earlier and candidate rules
