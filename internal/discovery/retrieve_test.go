@@ -37,6 +37,7 @@ func TestPublicEvidenceOnly(t *testing.T) {
 		"https://www.gov.ie/en/department-of-health/press-releases/",
 		"https://www.gov.ie/en/department-of-education/press-releases/minister-for-health/",
 		strings.Replace(govRelease, "minister-for-health", "minister--for-health", 1),
+		"https://www.gov.ie/en/department-of-health/press-releases/" + strings.Repeat("a", 201) + "/",
 	} {
 		if r.VerifyRelease(t.Context(), url, passage).Fallback != DirectRetrieval {
 			t.Fatal(url)

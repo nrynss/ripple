@@ -12,7 +12,8 @@ package e2e
 //	through Keel, compared
 //	with the offline evaluator -> simulated reviewer approval -> impact
 //	apply and case review -> a reviewed English draft -> the live
-//	workspace's own provenance view and a manual source check.
+//	workspace's own provenance view and a manual source check. Downstream
+//	stages run only if extraction produces a reviewed candidate.
 //
 // It only runs on request, through scripts/credentials.py, and never in CI:
 //
@@ -612,6 +613,9 @@ func TestLiveIreland(t *testing.T) {
 		if err := os.WriteFile(outPath, append(data, '\n'), 0o600); err != nil {
 			return err
 		}
+		if err := os.Chmod(outPath, 0o600); err != nil {
+			return err
+		}
 		written = true
 		return nil
 	}
@@ -904,16 +908,16 @@ func TestLiveIreland(t *testing.T) {
 	// the live model is stochastic, a refusal is recorded per attempt, and
 	// the first reviewed candidate, if any, is used downstream.
 	if !usable3a {
-		if len(dohBody) == 0 || doh.OfficialSHA256 == "" {
+		if len(dohBody) == 0 || doh.OfficialSHA256 == "" || extracted == "" {
 			mft.Stages = append(mft.Stages, liStage{
 				Name: "extraction-3b-live-html", Provenance: "live-official-html",
 				Detail: map[string]any{
 					"source": "live official HTML", "model_call": "live",
 					"outcome": "blocked", "status": "", "stage": "",
-					"reason": "stage 2 freshness fetch did not retain HTML bytes",
+					"reason": "stage 2 freshness fetch did not retain usable HTML and extracted text",
 				},
 			})
-			t.Fatal("live-ireland [extraction-live-html]: no HTML bytes retained from the stage 2 freshness fetch")
+			t.Fatal("live-ireland [extraction-live-html]: no usable HTML/text retained from the stage 2 freshness fetch")
 		}
 		htmlDigest := doh.OfficialSHA256
 		liAssert(t, "extraction-live-html-source", htmlDigest == documents.Digest(dohBody),
