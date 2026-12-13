@@ -104,7 +104,7 @@ cid=$(docker run -d --rm --read-only --tmpfs /tmp -v /data \
   -e RIPPLE_SECRET_MODE=replay -e RIPPLE_TENANT=demo -e RIPPLE_MODE=replay \
   -p 127.0.0.1::8080 "$image")
 DEMO_BASE_URL="http://$(docker port "$cid" 8080/tcp)"
-curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$DEMO_BASE_URL/health"
+curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 "$DEMO_BASE_URL/health"
 DEMO_REVIEWER_PASSWORD=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/reviewers.json"))["demo-a"])')
 DEMO_MCP_TOKEN=$(python3 -c 'import json,os; print(json.load(open(os.environ["run"]+"/mcp-tokens.json"))["demo-a"])')
 (
