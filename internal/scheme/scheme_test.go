@@ -115,6 +115,14 @@ func TestIrishAdapterRegistered(t *testing.T) {
 	if instructions.Programme != "Irish GP Visit Card" || instructions.Topic != "expanding free GP visit cards for children in Ireland" {
 		t.Fatalf("%+v", instructions)
 	}
+	for _, concept := range []string{"ordinarily resident", "other_route", "medical card", "under_six_card", "income-based"} {
+		if !strings.Contains(instructions.Scope, concept) {
+			t.Errorf("missing Irish scope %q", concept)
+		}
+	}
+	if strings.ContainsAny(instructions.Scope, "0123456789") || strings.Contains(instructions.Scope, "eight") {
+		t.Error("the scope must not supply the new threshold or date")
+	}
 	if instructions.Baseline.Version != baseline.Version || len(instructions.Fields) != 1 {
 		t.Fatalf("passthrough %+v", instructions)
 	}

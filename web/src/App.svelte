@@ -8,6 +8,7 @@
   import Review from './lib/review/Review.svelte'
   import { review } from './lib/review/review'
   import Live from './lib/Live.svelte'
+  import ProviderReceipt from './lib/ProviderReceipt.svelte'
   import Monitor from './lib/monitor/Monitor.svelte'
   import { workspace, switchScheme, formatDate } from './lib/workspace'
 
@@ -230,6 +231,9 @@
       <button class="action" onclick={() => request = loadAnswers(w.scheme)}>Try again</button>
     </section>
   {/await}
+  {/if}
+  {#if route.id === 'inbox' && w.scheme}
+    <ProviderReceipt scheme={w.scheme}/>
   {/if}
   {:catch}
     <section>

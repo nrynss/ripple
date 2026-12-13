@@ -30,7 +30,7 @@ func (p replay) RoundTrip(req *http.Request) (*http.Response, error) {
 		text = "RELEVANT"
 	case p.generate():
 		text = string(p.candidate)
-	case review:
+	case p.review():
 		text = "VERIFIED"
 	default:
 		return nil, errors.New("unexpected replay stage")

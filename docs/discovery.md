@@ -22,7 +22,8 @@ RIPPLE_LIVE_RETRIEVAL=1 go test -count=1 -run '^TestLiveRetrieval$' -v ./interna
 The live test requires a verified Irish match. If the source changes, review
 the new version before updating the archive. A directory search by itself
 cannot pass the check. The PIB check accepts either a verified passage or
-labelled direct retrieval.
+labelled direct retrieval. The T9.9 Ireland trace re-runs this match live
+and adds a gov.ie release corroboration; see [live Ireland evidence](live-ireland.md).
 
 ## What was checked
 

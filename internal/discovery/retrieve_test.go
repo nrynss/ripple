@@ -13,6 +13,7 @@ import (
 )
 
 const pibRelease = "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2069177&lang=1&reg=3"
+const govRelease = "https://www.gov.ie/en/department-of-health/press-releases/minister-for-health-encourages-families-to-register-for-free-gp-care-for-children-aged-6-and-7/"
 const passage = "For this synthetic test only the government announces that every older resident of the district may apply for a card by visiting a local health centre and signing the form from the first day of August."
 
 func TestPublicEvidenceOnly(t *testing.T) {
@@ -24,6 +25,19 @@ func TestPublicEvidenceOnly(t *testing.T) {
 		"https://example.org/", pibRelease + "&token=secret", IrishOrderURL + "/",
 		strings.Replace(pibRelease, "2069177", "SYN-003", 1),
 		strings.Replace(pibRelease, "pib.gov.in", "pib.gov.in.example", 1),
+		// Near-miss gov.ie shapes are refused before any transport call:
+		// plain http, another host, a missing trailing slash, an uppercase
+		// slug, a query string, the department index with no slug, another
+		// department, and a slug with an empty hyphen segment.
+		"http://www.gov.ie/en/department-of-health/press-releases/minister-for-health/",
+		"https://www.gov.ie.example/en/department-of-health/press-releases/minister-for-health/",
+		strings.TrimSuffix(govRelease, "/"),
+		strings.Replace(govRelease, "minister-for-health", "Minister-For-Health", 1),
+		govRelease + "?token=secret",
+		"https://www.gov.ie/en/department-of-health/press-releases/",
+		"https://www.gov.ie/en/department-of-education/press-releases/minister-for-health/",
+		strings.Replace(govRelease, "minister-for-health", "minister--for-health", 1),
+		"https://www.gov.ie/en/department-of-health/press-releases/" + strings.Repeat("a", 201) + "/",
 	} {
 		if r.VerifyRelease(t.Context(), url, passage).Fallback != DirectRetrieval {
 			t.Fatal(url)
@@ -47,7 +61,7 @@ func TestVerifyRelease(t *testing.T) {
 		name                 string
 		wantPosts, wantWords int
 	}{
-		{"Ireland", 4, len(strings.Fields(passage))}, {"PIB", 4, 32},
+		{"Ireland", 4, len(strings.Fields(passage))}, {"PIB", 4, 32}, {"gov.ie", 4, 32},
 		{"changed record", 0, 0}, {"changed surface", 0, 0}, {"changed registry schema", 0, 0},
 		{"stale", 0, 0}, {"redirect", 1, 0}, {"wrong server", 1, 0},
 		{"expired during list", 3, 0}, {"changed live schema", 3, 0}, {"duplicate tool", 3, 0},
@@ -58,6 +72,9 @@ func TestVerifyRelease(t *testing.T) {
 			url := IrishOrderURL
 			if tc.name == "PIB" {
 				url = pibRelease
+			}
+			if tc.name == "gov.ie" {
+				url = govRelease
 			}
 			posts := 0
 			id, surface := fetchRecord, fetchSurface
