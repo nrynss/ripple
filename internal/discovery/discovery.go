@@ -37,7 +37,7 @@ type Provider struct {
 
 type Resolver struct {
 	Trusted []Provider
-	// Transport is a credential-free registry transport. Nil uses net/http.
+	// Transport is a credential-free transport for registry and tool requests. Nil uses net/http.
 	Transport http.RoundTripper
 	// Clock checks the age of registry observations. Nil uses time.Now.
 	Clock func() time.Time
@@ -70,6 +70,10 @@ type Result struct {
 	// Nonempty when the caller must take the local fallback, including
 	// when a selected tool failed. A failed call is never retried.
 	Fallback string
+
+	// Populated only for a verified public passage. No external text leaves the adapter.
+	MatchSHA256, RetrievedSHA256 string
+	MatchedWords                 int
 }
 
 type candidate struct {
@@ -88,15 +92,17 @@ type status struct {
 	}
 }
 
+type declaration struct {
+	Name        string
+	InputSchema json.RawMessage
+	Annotations struct{ DestructiveHint, ReadOnlyHint bool }
+}
+
 type tools struct {
 	ID, Handle string
 	Current    struct {
 		EndpointID, Hash string
-		Tools            []struct {
-			Name        string
-			InputSchema json.RawMessage
-			Annotations struct{ DestructiveHint bool }
-		}
+		Tools            []declaration
 	}
 }
 
@@ -219,6 +225,9 @@ func (r Resolver) inspect(ctx context.Context, client *http.Client, cap Capabili
 		}
 		if found || tool.Annotations.DestructiveHint || !compatible(cap, tool.InputSchema) {
 			return nil, "incompatible tool declaration"
+		}
+		if p == fetchRouter && (c.ID != fetchRecord || t.Current.Hash != fetchSurface || !verifiedDeclaration(tool)) {
+			return nil, "retrieval identity, surface or schema changed"
 		}
 		found = true
 	}

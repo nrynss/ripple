@@ -1,0 +1,43 @@
+{
+  "name": "fetch_page",
+  "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true
+  },
+  "inputSchema": {
+    "type": "object",
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "Public http(s) URL"
+      },
+      "mode": {
+        "enum": [
+          "markdown",
+          "html",
+          "rendered"
+        ],
+        "type": "string",
+        "description": "markdown (default, main content), html (raw page), rendered (always use a browser)"
+      },
+      "max_cost": {
+        "type": "integer",
+        "maximum": 25,
+        "minimum": 1,
+        "description": "Most credits to pay: 1 static only, 2 (default) allows a browser, 10-25 allows premium unblocking (needs a key)"
+      },
+      "expect_text": {
+        "type": "string",
+        "description": "Text that must appear on the page for it to count as loaded, e.g. a product name"
+      },
+      "expect_selector": {
+        "type": "string",
+        "description": "CSS selector that must match"
+      }
+    }
+  }
+}
