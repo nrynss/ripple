@@ -194,10 +194,9 @@ in follow-up. The scheme test counts `follow_up` (104 register, 16 extended,
 
 That release also says its underlying count "excludes children who hold a
 medical card". Those children are the baseline `other_route` population, so
-the Irish adapter declares that phrase as an acknowledged exclusion: drafting
-allows it only in that exclusion's own terminator-delimited sentence
-(shortened forms such as Dr. excepted), and any other exclusion still
-refuses.
+the Irish adapter records the exact counting sentence against the archived
+release digest. The replay skips that sentence once when scanning for
+exclusions. Live releases and revised text receive the full scan.
 
 Evidence run offline on 13 December 2026: the 18-check suite in
 `tests.json` (digest pinned in the manifest) covers the fifth, sixth, seventh

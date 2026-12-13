@@ -34,7 +34,7 @@ func senior(t *testing.T) Instructions {
 		t.Fatal(err)
 	}
 	return Instructions{Programme: "AB PM-JAY", Topic: "expanding AB PM-JAY health coverage to senior citizens", Fields: old.Fields, Baseline: old,
-		Recorded: map[string]Recorded{"c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826": {" — Background, paragraph 1, first sentence after the comma", "2024-10-29"}}}
+		Recorded: map[string]Recorded{"c770a690d456a122ffdedf90b7062656c8992f6000ce5570fc37ac5de284f826": {Location: " — Background, paragraph 1, first sentence after the comma", Date: "2024-10-29"}}}
 }
 
 func fixture(t *testing.T) (Client, *monitor.Monitor, string, string, *sqlite.DB) {
@@ -375,60 +375,53 @@ func TestCitedCompositeBaseline(t *testing.T) {
 	}
 }
 
-func TestAcknowledgedExclusion(t *testing.T) {
-	raw, err := os.ReadFile("../../testdata/rules/new-policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidate, err := policy.Parse(raw)
+func TestReviewedExclusion(t *testing.T) {
+	c, m, digest, raw, _ := fixture(t)
+	candidate, err := policy.Parse([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const (
-		opening           = "Today, the Prime Minister launched expansion of health coverage to all senior citizens aged 70 years and above. It helps many families."
-		acknowledged      = " This count excludes children who hold a medical card."
-		unrelated         = " This count excludes children in another scheme."
-		phraseOnly        = " Medical card holders are mentioned here."
-		digitExclusion    = " 90% of children are ineligible for this count."
-		lowerExclusion    = " many children are ineligible for this count."
-		digitPhrase       = " 90% of those children hold a medical card."
-		lowerPhrase       = " many of those children hold a medical card."
-		shortenedSentence = " This count excludes children mentioned by Dr. Rao who hold a medical card."
-		finalLabel        = " Families who hold a medical card are covered under Part A."
-		reason            = "the release mentions an exclusion that a rule cannot hold"
+		opening = "Today, the Prime Minister launched expansion of health coverage to all senior citizens aged 70 years and above. It helps many families. "
+		count   = "This count excludes children who hold a medical card."
+		reason  = "the release mentions an exclusion that a rule cannot hold"
 	)
-	for _, tc := range []struct {
-		name         string
-		text         string
-		acknowledged []string
-		want         string
-	}{
-		{"declared phrase in the exclusion sentence", opening + acknowledged, []string{"hold a medical card"}, ""},
-		{"declared phrase matches case-insensitively", opening + acknowledged, []string{"MEDICAL CARD"}, ""},
-		{"no declaration", opening + acknowledged, nil, reason},
-		{"phrase in a different sentence", opening + unrelated + phraseOnly, []string{"hold a medical card"}, reason},
-		{"acknowledged sentence followed by digit-initial exclusion", opening + acknowledged + digitExclusion, []string{"hold a medical card"}, reason},
-		{"acknowledged sentence followed by lowercase-initial exclusion", opening + acknowledged + lowerExclusion, []string{"hold a medical card"}, reason},
-		{"exclusion followed by digit-initial declared phrase", opening + unrelated + digitPhrase, []string{"hold a medical card"}, reason},
-		{"exclusion followed by lowercase-initial declared phrase", opening + unrelated + lowerPhrase, []string{"hold a medical card"}, reason},
-		{"shortened form does not split the exclusion sentence", opening + shortenedSentence, []string{"hold a medical card"}, ""},
-		{"final label does not borrow phrase across digit-initial exclusion", opening + finalLabel + digitExclusion, []string{"hold a medical card"}, reason},
-		{"final label does not borrow phrase across lowercase-initial exclusion", opening + finalLabel + lowerExclusion, []string{"hold a medical card"}, reason},
+	fixed := c.Instructions.Recorded[digest]
+	fixed.ReviewedExclusion = count
+	c.Instructions.Recorded[digest] = fixed
+	in, ok := c.source(t.Context(), m, digest)
+	if !ok || in.reviewedExclusion != count {
+		t.Fatal("missing reviewed sentence")
+	}
+	for _, tc := range []struct{ name, text, want string }{
+		{"reviewed count", count, ""},
+		{"negation", "Children who do not hold a medical card are ineligible.", reason},
+		{"added exclusion", "This count excludes children who hold a medical card and excludes children aged seven.", reason},
+		{"added group", "This count excludes children who hold a medical card and children aged seven.", reason},
+		{"second occurrence", count + " " + count, reason},
+		{"digit after count", count + " 90% of children are ineligible.", reason},
+		{"lowercase after count", count + " many children are ineligible.", reason},
+		{"exclusion before count", "Some children are exempt. " + count, reason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := publicInput{
-				Text:              tc.text,
-				Source:            candidate.Evidence["expansion"].SourceSHA256,
-				Location:          candidate.Evidence["expansion"].Location,
-				Fields:            candidate.Fields,
-				Baseline:          candidate.Evidence["baseline"],
-				DemonstrationDate: candidate.EffectiveFrom,
-				earlier:           senior(t).Baseline.Expression,
-				acknowledged:      tc.acknowledged,
-			}
-			if got := in.check(candidate); got != tc.want {
+			input := in
+			input.Text = opening + tc.text
+			if got := input.check(candidate); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+	delete(c.Instructions.Recorded, digest)
+	c.Instructions.Recorded[strings.Repeat("0", 64)] = fixed
+	unknown, ok := c.source(t.Context(), m, digest)
+	if !ok {
+		t.Fatal("missing source")
+	}
+	unknown.Text = opening + count
+	candidateEvidence := candidate.Evidence["expansion"]
+	candidateEvidence.Location = unknown.Location
+	candidate.Evidence["expansion"] = candidateEvidence
+	if got := unknown.check(candidate); got != reason {
+		t.Fatalf("unreviewed source got %q, want %q", got, reason)
 	}
 }

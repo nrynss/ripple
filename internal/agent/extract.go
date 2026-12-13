@@ -38,15 +38,14 @@ type Instructions struct {
 	// identity (the PIB or Irish singleton from the scheme adapter). Nil
 	// means no check, for manually constructed instructions in tests.
 	Source monitor.Source
-	// AcknowledgedExclusions are substrings that acknowledge an exclusion
-	// sentence: an exclusion match is allowed only when a declared phrase
-	// occurs in the exclusion's own terminator-delimited sentence
-	// (shortened forms such as Dr. excepted). Empty means no exclusion is
-	// acknowledged.
-	AcknowledgedExclusions []string
 }
 
-type Recorded struct{ Location, Date string }
+type Recorded struct {
+	Location, Date string
+	// ReviewedExclusion is one exact sentence about a population already
+	// covered by the baseline, reviewed for this historical digest only.
+	ReviewedExclusion string
+}
 
 func (i Instructions) classify() string {
 	return safety + "Is this about " + i.Topic + "? Answer only RELEVANT, IRRELEVANT or UNCERTAIN."
@@ -109,7 +108,7 @@ type publicInput struct {
 	Repair            string            `json:"repair,omitempty"`
 	Draft             *policy.Policy    `json:"draft,omitempty"`
 	earlier           policy.Expr
-	acknowledged      []string
+	reviewedExclusion string
 }
 
 type Result struct {
@@ -139,10 +138,11 @@ func (c Client) source(ctx context.Context, m *monitor.Monitor, digest string) (
 		if err != nil || len(text) > 128<<10 || strings.TrimSpace(text) == "" {
 			return publicInput{}, false
 		}
-		in := publicInput{Text: text, Source: d.SHA256, Location: d.URL, Fields: c.Instructions.Fields, Baseline: c.Instructions.Baseline.Evidence["baseline"], earlier: c.Instructions.Baseline.Expression, acknowledged: c.Instructions.AcknowledgedExclusions}
+		in := publicInput{Text: text, Source: d.SHA256, Location: d.URL, Fields: c.Instructions.Fields, Baseline: c.Instructions.Baseline.Evidence["baseline"], earlier: c.Instructions.Baseline.Expression}
 		if fixed, ok := c.Instructions.Recorded[d.SHA256]; ok && d.Mode == monitor.Historical {
 			in.Location += fixed.Location
 			in.DemonstrationDate = fixed.Date
+			in.reviewedExclusion = fixed.ReviewedExclusion
 		}
 		return in, true
 	}
@@ -159,46 +159,19 @@ var (
 	// and verified a rule while missing one, so refuse these anywhere.
 	exclusion = regexp.MustCompile(`(?i)\b(not (yet )?(been |being )?(implemented|rolled out|available|applicable|eligible|covered)|ineligible|with the exception of|exclud\w*|exempt\w*)\b`)
 	boundary  = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?[A-Z]`)
-	// excluded segments on every terminator, whatever follows it, so a
-	// digit- or lowercase-initial sentence cannot borrow the previous
-	// sentence's declared phrase. conditional keeps boundary above.
-	terminatorBoundary = regexp.MustCompile(`[.;!?]["”’]?\s+["“‘]?`)
-	shortened          = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
+	shortened = regexp.MustCompile(`\b(Dr|Mr|Mrs|Ms|Shri|Smt|Rs|No|St|Prof|Govt|[A-Z])$`)
 )
-
-// sentenceStarts returns the offset just after each boundary terminator
-// (and 0), skipping terminators that end a shortened form such as "Dr.".
-// It is conditional's segmentation, unchanged: only a capital-initial
-// follow-on starts a new sentence there.
-func sentenceStarts(text string) []int {
-	return sentenceStartsWith(text, boundary, false)
-}
-
-// sentenceStartsWith is sentenceStarts parameterised by its boundary
-// pattern, so excluded can segment on terminators regardless of the
-// following character while conditional keeps its [A-Z] window exactly.
-// With upperOnly, a shortened form suppresses the split only before a
-// capitalised word ("Dr. Rao"); before a digit or lowercase word it ends
-// a genuine sentence ("…Part A. 90% …"), so no phrase is borrowed across.
-func sentenceStartsWith(text string, re *regexp.Regexp, upperOnly bool) []int {
-	starts := []int{0}
-	for _, b := range re.FindAllStringIndex(text, -1) {
-		if !shortened.MatchString(text[max(0, b[0]-8):b[0]]) {
-			starts = append(starts, b[0]+1)
-			continue
-		}
-		if upperOnly && (b[1] >= len(text) || text[b[1]] < 'A' || text[b[1]] > 'Z') {
-			starts = append(starts, b[0]+1)
-		}
-	}
-	return starts
-}
 
 func conditional(text, passage string) bool {
 	if passage == "" {
 		return false
 	}
-	starts := sentenceStarts(text)
+	starts := []int{0}
+	for _, b := range boundary.FindAllStringIndex(text, -1) {
+		if !shortened.MatchString(text[max(0, b[0]-8):b[0]]) {
+			starts = append(starts, b[0]+1)
+		}
+	}
 	starts = append(starts, len(text), len(text))
 	for from := 0; ; {
 		i := strings.Index(text[from:], passage)
@@ -219,40 +192,6 @@ func conditional(text, passage string) bool {
 			return true
 		}
 	}
-}
-
-// excluded reports whether text holds an exclusion match that no declared
-// phrase acknowledges in that exclusion's own terminator-delimited
-// sentence (shortened forms such as Dr. excepted). With no declared phrases
-// this is exactly a whole-text exclusion match, as before.
-func excluded(text string, acknowledged []string) bool {
-	matches := exclusion.FindAllStringIndex(text, -1)
-	if len(matches) == 0 {
-		return false
-	}
-	starts := sentenceStartsWith(text, terminatorBoundary, true)
-	for _, match := range matches {
-		n := 0
-		for n+1 < len(starts) && starts[n+1] <= match[0] {
-			n++
-		}
-		end := len(text)
-		if n+1 < len(starts) {
-			end = starts[n+1]
-		}
-		sentence := strings.ToLower(text[starts[n]:end])
-		known := false
-		for _, phrase := range acknowledged {
-			if phrase = strings.TrimSpace(phrase); phrase != "" && strings.Contains(sentence, strings.ToLower(phrase)) {
-				known = true
-				break
-			}
-		}
-		if !known {
-			return true
-		}
-	}
-	return false
 }
 
 // states reports whether text gives this date, and not merely a longer one
@@ -308,7 +247,13 @@ func (in publicInput) check(p policy.Policy) string {
 	if conditional(in.Text, expansion.Passage) {
 		return "the cited sentence has a condition the rule cannot represent"
 	}
-	if excluded(in.Text, in.acknowledged) {
+	// Keep the original text for citations, conditions and model review.
+	// Skip just one reviewed sentence in the global exclusion scan.
+	scan := in.Text
+	if in.reviewedExclusion != "" {
+		scan = strings.Replace(scan, in.reviewedExclusion, " ", 1)
+	}
+	if exclusion.MatchString(scan) {
 		return "the release mentions an exclusion that a rule cannot hold"
 	}
 	if p.EffectiveUntil != "" {

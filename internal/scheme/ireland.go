@@ -31,15 +31,12 @@ func (ireland) Instructions(baseline policy.Policy, fields map[string]string) ag
 		Source:    monitor.Irish,
 		Recorded: map[string]agent.Recorded{irishExcerptSHA256: {
 			Location: " — opening announcement, first body paragraph", Date: "2023-08-11",
+			// This count omits children the baseline covers via other_route.
+			ReviewedExclusion: `This year, as per Census 2022 results, there are
+approximately 277,000 children in Ireland eligible for free
+GP care under the Under 6s GP Visit Card scheme, this
+excludes children who hold a medical card.`,
 		}},
-		// The release counts children eligible under the earlier scheme
-		// while excluding "children who hold a medical card". Those
-		// children are the established other_route population the
-		// baseline already covers, so that exclusion is acknowledged
-		// only in its own terminator-delimited sentence (shortened
-		// forms such as Dr. excepted); any other exclusion still
-		// refuses drafting.
-		AcknowledgedExclusions: []string{"hold a medical card"},
 	}
 }
 

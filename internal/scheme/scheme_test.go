@@ -122,9 +122,6 @@ func TestIrishAdapterRegistered(t *testing.T) {
 	if instructions.Source != monitor.Irish {
 		t.Fatalf("Irish instructions source %v", instructions.Source)
 	}
-	if len(instructions.AcknowledgedExclusions) != 1 || instructions.AcknowledgedExclusions[0] != "hold a medical card" {
-		t.Fatalf("acknowledged exclusions %v", instructions.AcknowledgedExclusions)
-	}
 	if got := (pmjay{}).Instructions(policy.Policy{}, nil); got.Source != monitor.PIB {
 		t.Fatalf("PM-JAY instructions source %v", got.Source)
 	}
@@ -140,6 +137,9 @@ func TestIrishAdapterRegistered(t *testing.T) {
 	source, err := fs.ReadFile(ripple.Replay, irishExcerpt)
 	if err != nil || documents.Digest(source) != irishExcerptSHA256 {
 		t.Fatalf("pinned excerpt %v %v", documents.Digest(source), err)
+	}
+	if recorded.ReviewedExclusion == "" || strings.Count(string(source), recorded.ReviewedExclusion) != 1 {
+		t.Fatal("expected one reviewed exclusion in the pinned release")
 	}
 	recording, err := a.Recording(ripple.Replay)
 	if err != nil {
