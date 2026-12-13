@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowRight, ArrowUpRight } from '@lucide/svelte'
-  import { describe, post, sourceURL, watch, type Mode, type Review, type Snapshot } from './review'
+  import { describe, formatTimestamp, post, Refused, sourceURL, watch, type Mode, type Review, type Snapshot } from './review'
 
   let { data, mode = 'replay' }: { data: Review, mode?: Mode } = $props()
   const c = $derived(data.candidate)
@@ -14,9 +14,11 @@
   let problem = $state('')
   let approved = $state(false)
   const resolved = $derived(approved || data.status === 'active')
+  const revision = $derived(data.revision)
+  const revised = $derived(revision?.revised === true && !resolved)
   const current = $derived(active || data.latest)
   const passed = $derived(snapshot?.status === 'done' && snapshot.run_id === current && snapshot.revision === 6 && !!snapshot.counts)
-  const allowed = $derived(passed && !pending && !problem && !missing && data.status === 'pending' && !resolved)
+  const allowed = $derived(passed && !pending && !problem && !missing && data.status === 'pending' && !resolved && !revised)
 
   $effect(() => {
     if (current && !resolved) return watch(current, mode, s => snapshot = s, c => connection = c)
@@ -28,6 +30,12 @@
   const source = $derived(sourceURL(mode, c.new_policy.evidence.expansion?.location ?? ''))
   const sourceLabel = $derived(source?.includes('gov.ie') ? 'Department of Health release'
     : source ? 'PIB release' + (mode === 'replay' ? ' · Background, paragraph 1' : '') : 'Official release')
+  const revisedURL = $derived(revision ? sourceURL(mode, revision.url) : undefined)
+  const citedURL = $derived(source ?? revisedURL)
+  const citedSeen = $derived(formatTimestamp(revision?.cited_discovered_at))
+  const citedPublished = $derived(formatTimestamp(revision?.cited_published_at))
+  const latestSeen = $derived(formatTimestamp(revision?.latest_discovered_at))
+  const latestPublished = $derived(formatTimestamp(revision?.latest_published_at))
 
   async function run() {
     pending = true
@@ -48,7 +56,9 @@
       })
       if (result.status !== 'active' || result.id !== c.candidate_commit) throw new Error()
       approved = true
-    } catch { problem = 'Approval could not be confirmed. Reload and check the latest amendment.' }
+    } catch (e) {
+      problem = e instanceof Refused && e.message ? 'Not approved: ' + e.message : 'Approval could not be confirmed. Reload and check the latest amendment.'
+    }
     finally { pending = false }
   }
 </script>
@@ -94,6 +104,22 @@
       <span>{sourceLabel}</span>
     {/if}
   {/if}
+  {#if revised}
+    <div role="alert" id="revision-warning" class="revision-warning">
+      <h3>Release {revision?.release_id} has been revised since the draft was prepared</h3>
+      <p>The draft cites text first seen {citedSeen} (published {citedPublished}). The monitor has
+        since found different text for the same release, first seen {latestSeen}
+        (published {latestPublished}). The policy text has changed, not only the page layout,
+        so approval is paused until the newer text has been reviewed.</p>
+      <p>Cited text SHA-256 <code>{revision?.cited_text_sha256}</code> · Latest text SHA-256 <code>{revision?.latest_text_sha256}</code></p>
+      <p class="revision-actions">
+        {#if citedURL}<a href={citedURL} target="_blank" rel="noreferrer">Inspect the cited release page (now revised) <ArrowUpRight size={17}/></a>{/if}
+        {#if revisedURL}<a href={revisedURL} target="_blank" rel="noreferrer">Inspect the revised release <ArrowUpRight size={17}/></a>{/if}
+        <a href="#inbox">Inspect in inbox</a>
+        <a href="#inbox">Redraft from the latest release</a>
+      </p>
+    </div>
+  {/if}
 </section>
 <section>
   <div class="row"><h2>Preview checks</h2><a href="#impact">Preview impact <ArrowRight size={18}/></a></div>
@@ -124,7 +150,7 @@
     {:else}
       <button class="action" onclick={run} disabled={pending || missing || (!!current && (!snapshot || snapshot.status === 'running'))}>Run preview</button>
     {/if}
-    <button class="action" onclick={approve} disabled={!allowed}>Approve amendment</button>
+    <button class="action" onclick={approve} disabled={!allowed} aria-describedby={revised ? 'revision-warning' : undefined}>Approve amendment</button>
   {/if}
 </section>
 
@@ -139,5 +165,9 @@
   button { margin-right:10px }
   button:disabled { cursor:not-allowed; background:#e5ecec; color:#57676e; box-shadow:none }
   [role=alert] { color:#9d331d; font-weight:650; margin-top:16px }
+  .revision-warning { border:2px solid #9d331d; background:#fdf0ec; border-radius:12px; padding:18px; margin-top:24px; color:#33241f }
+  .revision-warning h3 { color:#9d331d }
+  .revision-warning p { font-weight:400 }
+  .revision-actions a { display:inline-block; margin:4px 16px 4px 0 }
   @media(max-width:740px) { .pair { grid-template-columns:minmax(0,1fr) } }
 </style>

@@ -179,6 +179,61 @@ func TestCancelPoll(t *testing.T) {
 	}
 }
 
+func TestPendingByID(t *testing.T) {
+	dir := t.TempDir()
+	m := open(t, dir, transport(func(r *http.Request) (*http.Response, error) {
+		return response(404, ""), nil
+	}), nil)
+	const doc = "123"
+	url := "https://www.pib.gov.in/PressReleasePage.aspx?PRID=" + doc + "&lang=1&reg=3"
+	insert := func(mode, id, sha, textSHA, status, discovered string) {
+		t.Helper()
+		if _, err := m.db.Writer().ExecContext(t.Context(), `INSERT INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
+			mode, id, url, sha, textSHA, "passage for "+sha, "2024-10-29T09:39:00Z", discovered, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Rowid order, not discovered_at order: the second pending row carries
+	// the earlier discovered_at but must still come last.
+	insert(Live, doc, strings.Repeat("a", 64), strings.Repeat("1", 64), Pending, "2026-12-13T03:00:00Z")
+	insert(Live, doc, strings.Repeat("b", 64), strings.Repeat("1", 64), "duplicate", "2026-12-13T04:00:00Z")
+	insert(Live, doc, strings.Repeat("c", 64), strings.Repeat("2", 64), Pending, "2026-12-13T01:00:00Z")
+	insert(Live, doc, strings.Repeat("d", 64), strings.Repeat("3", 64), "resolved", "2026-12-13T05:00:00Z")
+	insert(Live, "999", strings.Repeat("f", 64), strings.Repeat("4", 64), Pending, "2026-12-13T06:00:00Z")
+	insert(Historical, doc, strings.Repeat("e", 64), strings.Repeat("5", 64), Pending, "2026-12-13T07:00:00Z")
+
+	docs, err := m.PendingByID(t.Context(), doc)
+	if err != nil || len(docs) != 2 {
+		t.Fatalf("pending by id: %+v %v", docs, err)
+	}
+	if docs[0].SHA256 != strings.Repeat("a", 64) || docs[1].SHA256 != strings.Repeat("c", 64) {
+		t.Fatalf("pending order: %+v", docs)
+	}
+	for _, d := range docs {
+		if d.Text != "" || d.Mode != Live || d.ID != doc || d.URL != url || d.Status != Pending ||
+			d.TextSHA256 == "" || d.PublishedAt.IsZero() || d.DiscoveredAt.IsZero() {
+			t.Fatalf("pending metadata: %+v", d)
+		}
+	}
+	if docs[0].TextSHA256 == docs[1].TextSHA256 {
+		t.Fatalf("pending texts collapsed: %+v", docs)
+	}
+	if none, err := m.PendingByID(t.Context(), "missing"); err != nil || len(none) != 0 {
+		t.Fatalf("missing pending: %+v %v", none, err)
+	}
+
+	// The historical monitor over the same DB sees only its own mode's row.
+	clock := func() time.Time { return launch }
+	hist, err := New(t.Context(), Config{DB: m.db, Directory: filepath.Join(dir, "documents"), Transport: PMJAYReplay([]byte("excerpt"), clock), Clock: clock, Replay: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err = hist.PendingByID(t.Context(), doc)
+	if err != nil || len(docs) != 1 || docs[0].SHA256 != strings.Repeat("e", 64) || docs[0].Mode != Historical || docs[0].Text != "" {
+		t.Fatalf("historical pending by id: %+v %v", docs, err)
+	}
+}
+
 func TestInvalidReplayExcerptNeedsReview(t *testing.T) {
 	clock := func() time.Time { return launch }
 	m := open(t, t.TempDir(), PMJAYReplay([]byte("corrupt capture"), clock), clock)
