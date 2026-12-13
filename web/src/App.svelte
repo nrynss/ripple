@@ -86,9 +86,9 @@
     const next = workspace()
     try {
       const now = await next
-      switchError = ''
       const before = await mode.catch(() => null)
-      if (check !== checks) return // a newer check decides
+      if (check !== checks) return // a newer check decides (and keeps any switch alert)
+      switchError = ''
       if (JSON.stringify(now) === JSON.stringify(before)) return
       mode = next
       amendment = loadReview()
