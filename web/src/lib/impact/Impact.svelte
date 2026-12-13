@@ -106,6 +106,17 @@
         <p role="status">Loading case…</p>
       {:then d}
         <p>{groups[d.group]} · {d.date_of_birth ? 'Age ' + age(d.date_of_birth, evaluationDate) + ' on ' + formatDate(evaluationDate) : 'Date of birth missing'}</p>
+        {#if d.guidance}
+          {@const followUp = ({ register: 'Registration needed', extended: 'Card extended automatically', none: 'No follow-up needed', unclear: 'Follow-up unclear' } as Record<string, string>)[d.guidance.follow_up] ?? d.guidance.follow_up}
+          <section class="guidance" aria-labelledby="case-guidance-heading">
+            <h3 id="case-guidance-heading">{d.guidance.title}</h3>
+            <p>{d.guidance.body}</p>
+            <p>Follow-up: {followUp}</p>
+            {#if d.guidance.link}
+              <p><a href={d.guidance.link} target="_blank" rel="noreferrer">{d.guidance.link_label ?? d.guidance.link} ↗</a></p>
+            {/if}
+          </section>
+        {/if}
         {#if d.previous_verdict}<p>Previous decision · {d.previous_verdict}</p>{/if}
         {#each [{ name: 'Earlier rule', result: d.old, refs: d.old_evidence }, { name: 'Expansion', result: d.new, refs: d.new_evidence }] as phase}
           <h3>{phase.name} · {phase.result.verdict}</h3>
@@ -157,7 +168,9 @@
   .head { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; padding:24px 0 16px; background:white; border-bottom:1px solid #dde5e6; margin-bottom:16px }
   .label { color:#00645e; margin-bottom:4px }
   .close { padding:10px; display:flex; border-radius:8px }
-  .citation { padding:14px 16px; background:#eef8f7; margin-top:12px; border-radius:10px }
+  .citation,.guidance { padding:14px 16px; background:#eef8f7; margin-top:12px; border-radius:10px }
+  .guidance p { color:#324d52; margin:6px 0 }
+  .guidance a { font-size:14px }
   .citation p { color:#324d52; margin:6px 0 }
   .citation a,small { font-size:14px }
   label { display:block; margin-top:18px; font-weight:700 }

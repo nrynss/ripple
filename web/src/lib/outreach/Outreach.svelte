@@ -1,7 +1,7 @@
 <script lang="ts">
   import '@fontsource/noto-sans-malayalam/malayalam-400.css'
   import type { Answer } from '../../fixtures'
-  import { caseURL, summary, type Row } from '../impact/impact'
+  import { caseURL, detail, summary, type Detail, type Row } from '../impact/impact'
   import { post, type Mode } from '../review/review'
 
   type Draft = {
@@ -13,6 +13,7 @@
   let request = $derived(summary(answers))
   let selected = $state('')
   let draft = $state<Draft>()
+  let guidanceDetail = $state<Detail>()
   let busy = $state(false)
   let error = $state(false)
 
@@ -21,15 +22,23 @@
     busy = true
     error = false
     draft = undefined
+    if (!approve) {
+      // Reviewer guidance comes from the case detail; the draft text itself
+      // stays the reviewed template either way. Guidance is an aid, so a
+      // detail that cannot load never blocks the draft.
+      guidanceDetail = undefined
+      try { guidanceDetail = await detail(run, row, answers) } catch {}
+    }
     try {
       const path = caseURL(run, row.id) + '/outreach' + (approve ? '/approve' : '')
       // A live draft may need both a directory lookup and a provider call.
       const next: Draft = await post(path, { decision_id: row.decision_id, digest: approve?.digest },
         mode === 'live' && !approve ? 55000 : undefined)
       const replayTool = next.source === 'demo/translate'
+      const reviewed = next.source === 'reviewed template'
       if (next.run_id !== run || next.case_id !== row.id || next.decision_id !== row.decision_id ||
           !next.digest || (next.language !== 'ml' && next.language !== 'en') || !next.source ||
-          (next.text && (next.source === 'manual_translation' || replayTool !== (mode === 'replay'))) ||
+          (next.text && (next.source === 'manual_translation' || (!reviewed && replayTool !== (mode === 'replay')))) ||
           (approve && (next.digest !== approve.digest || !next.approved_by || !next.approved_at))) {
         throw new Error('Invalid draft')
       }
@@ -44,12 +53,16 @@
 
 <section>
   <div class="label"><span class="status">Draft only</span>{title}</div>
-  <h2>Senior coverage notice</h2>
+  <h2>{schemeId === 'ireland' ? 'GP visit card notice' : 'Senior coverage notice'}</h2>
   <p>Review a draft for a newly eligible household after clearing its hold. Ripple never sends messages.</p>
   {#await request}
     <p role="status">Loading decisions…</p>
   {:then data}
-    {#if mode === 'replay' && data && !data.run_id}
+    {#if mode === 'replay' && data && !data.run_id && schemeId === 'ireland'}
+      <h3>Read-only example · English</h3>
+      <blockquote lang="en">Case SYN-IE-008. Free GP care in Ireland has expanded to children under 8. Please contact your caseworker to check whether your child needs to be registered for a GP visit card or will have an existing card extended automatically.</blockquote>
+      <p>Source · English reviewed template</p>
+    {:else if mode === 'replay' && data && !data.run_id}
       <h3>Read-only example · Malayalam</h3>
       <blockquote lang="ml">കേസ് SYN-003. എബി പിഎം-ജെഎവൈ ആരോഗ്യ പരിരക്ഷ 70 വയസ്സ് തികഞ്ഞ എല്ലാവർക്കും ലഭ്യമാക്കിയിട്ടുണ്ട്. ഈ മാറ്റം നിങ്ങൾക്ക് ബാധകമാണോ എന്ന് അറിയാൻ നിങ്ങളുടെ കേസ് വർക്കറെ ബന്ധപ്പെടുക.</blockquote>
       <p>Source · English replay template</p>
@@ -65,7 +78,7 @@
         <div class="choose">
           <label for="outreach-case">Cleared household</label>
           <select id="outreach-case" disabled={busy} value={row.id}
-            onchange={e => { selected = e.currentTarget.value; draft = undefined; error = false }}>
+            onchange={e => { selected = e.currentTarget.value; draft = undefined; guidanceDetail = undefined; error = false }}>
             {#each ready as item}<option value={item.id}>{item.id}</option>{/each}
           </select>
           <button class="action" disabled={busy} onclick={() => prepare(data.run_id, row)}>Open draft</button>
@@ -75,14 +88,27 @@
         {:else if error}
           <p role="alert">Draft unavailable. Check the decision in <a href="#impact">Impact</a> and reopen the draft.</p>
         {:else if draft}
+          {#if guidanceDetail?.guidance}
+            <section class="guidance" aria-labelledby="outreach-guidance-heading">
+              <h3 id="outreach-guidance-heading">{guidanceDetail.guidance.title}</h3>
+              <p>{guidanceDetail.guidance.body}</p>
+              {#if guidanceDetail.guidance.link}
+                <p><a href={guidanceDetail.guidance.link} target="_blank" rel="noreferrer">{guidanceDetail.guidance.link_label ?? guidanceDetail.guidance.link} ↗</a></p>
+              {/if}
+            </section>
+          {/if}
           <h3>English source template</h3>
           <p>{draft.english}</p>
           {#if !draft.text}
-            <p role="status">Queued for manual Malayalam translation. Approval is unavailable.</p>
+            <p role="status">{draft.language === 'ml' ? 'Queued for manual Malayalam translation. Approval is unavailable.' : 'Queued for manual translation. Approval is unavailable.'}</p>
           {:else}
-            <h3>Malayalam · {draft.case_id}</h3>
-            <p>{mode === 'live' ? 'Machine translation via Wellknown' : 'Replay tool'} · {draft.source} · Case ID inserted locally</p>
-            <blockquote lang="ml">{draft.text}</blockquote>
+            <h3>{draft.language === 'ml' ? 'Malayalam' : 'English'} · {draft.case_id}</h3>
+            {#if draft.language === 'ml'}
+              <p>{mode === 'live' ? 'Machine translation via Wellknown' : 'Replay tool'} · {draft.source} · Case ID inserted locally</p>
+            {:else}
+              <p>{draft.source} · Case ID inserted locally</p>
+            {/if}
+            <blockquote lang={draft.language}>{draft.text}</blockquote>
             {#if !draft.approved_at}
               {#if mode === 'live'}
                 <p id="translation-check" class="check"><strong>Check the Malayalam before approval.</strong>
@@ -110,6 +136,9 @@
   label { font-weight:700 }
   p { overflow-wrap:anywhere }
   .check { color:#7c4900; background:#fff5df; border-radius:9px; padding:14px 18px }
+  .guidance { padding:14px 16px; background:#eef8f7; margin-top:12px; border-radius:10px }
+  .guidance p { color:#324d52; margin:6px 0 }
+  .guidance a { font-size:14px }
   blockquote { font-family:'Noto Sans Malayalam',sans-serif; line-height:1.9; overflow-wrap:anywhere }
   button:disabled { opacity:.65; cursor:wait }
 </style>
