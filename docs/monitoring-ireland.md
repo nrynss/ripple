@@ -16,6 +16,13 @@ workspace selection still chooses PM-JAY only (`Get(PMJAY)` in
 and discovery `VerifyRelease` remain PIB-shaped; those are prerequisites
 for a live Irish workspace, not for registration.
 
+**Addendum (#68, 13 December 2026):** reviewers can now switch the active
+scheme at runtime (`POST /api/scheme`; the app still defaults to PM-JAY),
+so Ireland is selectable in the app and replay. The web live form takes a
+generic release identifier and links use server-provided canonical URLs;
+discovery `VerifyRelease` remains PIB-shaped (plus the one pinned Irish
+statute-book URL).
+
 ## Real source reads
 
 All three reads were `200` on 13 December 2026, with a browser user agent
@@ -130,30 +137,28 @@ to name no publisher; no consumer asserted the old PIB text.
   `div.rich-text`. A layout change yields review items, not silent text,
   but if gov.ie ever places another rich-text block first, the body would
   be that block until the adapter changes.
-- **No live Irish workspace yet.** Ireland is registered in
-  [T9.4](https://github.com/nrynss/ripple/issues/67): its manifest and
-  reviewed rule are in `Builtin`, and the adapter's `Recording` returns
-  that reviewed rule with `IrishReplay`. Choosing a scheme per workspace
-  is [#68](https://github.com/nrynss/ripple/issues/68): the app still
-  selects PM-JAY only (`Get(PMJAY)` in `internal/app/routes.go`), so a
-  live Irish workspace cannot yet be selected in the app.
-- **One scheme per workspace.** `monitor_checks`, `monitor_pending`,
+- **Live Irish selection landed in #68, with one remainder.** Ireland is
+  registered in `Builtin` with its reviewed rule and `IrishReplay`
+  recording, and reviewers switch to it at runtime (`POST /api/scheme`;
+  PM-JAY remains the app default). Discovery's Wellknown retrieval
+  (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
+  only PIB release URLs plus the one pinned Irish statute-book URL, so a
+  live Irish release cannot yet be cross-checked that way; generalising
+  it is a prerequisite for that check, not for selecting the scheme.
+- **One active scheme at a time.** `monitor_checks`, `monitor_pending`,
   `monitored_documents` and `History`/`Recent` are keyed by mode only, so
   the cursor test proves independence at the `monitor_state` level in a
-  shared store; a single workspace still serves one scheme's checks. A
-  purely numeric Irish slug in a shared DB could cross-carry in `carry()`
-  (pending IDs are also keyed by mode only) — acceptable under
-  one-scheme-per-workspace, to revisit if multi-scheme stores arrive.
-- **PIB-shaped entry points remain outside the Go monitor.** The Go
-  amendment endpoint now validates a release ID through the scheme's
-  source (`Source().DocumentURL`), but the web live form still asks for a
-  numeric PRID (`pattern="[0-9]{1,12}"`, "Release number" in
-  `web/src/lib/Live.svelte`), `releaseURL()` in
-  `web/src/lib/workspace.ts` still builds a PIB `PressReleasePage` URL,
-  `sourceURL()` in `web/src/lib/review/review.ts` still accepts only
-  `pib.gov.in` locations, and discovery's Wellknown retrieval
-  (`VerifyRelease` in `internal/discovery/retrieve.go`) still accepts
-  only PIB release URLs (plus the one pinned Irish statute-book URL).
-  Generalising those — or routing them by scheme — is a prerequisite
-  for a live Irish workspace, not for registration, which landed in
-  [T9.4](https://github.com/nrynss/ripple/issues/67).
+  shared store. The workspace polls only the active scheme's source, the
+  inbox filters documents to that source's canonical URLs, and the
+  shared `monitor_checks` row shows the most recent check by whichever
+  scheme was active (see [schemes](schemes.md)). A purely numeric Irish
+  slug in a shared DB could still cross-carry in `carry()` (pending IDs
+  are keyed by mode only); the canonical inbox filter keeps it out of
+  the other scheme's view.
+- **Entry points outside the Go monitor are now generic.** The Go
+  amendment endpoint validates a release ID through the scheme's source
+  (`Source().DocumentURL`), the web live form asks for a generic
+  "Release ID", extraction and monitor links use server-provided
+  canonical URLs, and `sourceURL()` accepts any HTTPS publisher URL.
+  Discovery's `VerifyRelease` is the remaining PIB-shaped entry point
+  noted above.

@@ -30,15 +30,17 @@ discovery. Keep the UI password out of the assistant.
 ## Tool contracts
 
 Use `tools/list` for the input schemas. Results are JSON in text content. Each is
-wrapped as `{"mode":"replay","result":…}`, where `mode` is `replay` or `live`. In
-a workspace without a reviewed amendment, tools that need one return an error
-naming the mode and the reason.
+wrapped as `{"mode":"replay","scheme":"pmjay","result":…}`, where `mode` is
+`replay` or `live` and `scheme` is the workspace's active scheme when the call
+ran: tools always read the active scheme's state, and run IDs from another
+scheme are refused. In a workspace without a reviewed amendment, tools that
+need one return an error naming the mode and the reason.
 Read a preview after a human starts one. The UI and assistant share the
 same ownership checks, verified manifest and run ID.
 
 | Tool | Example arguments | Result |
 |---|---|---|
-| list_monitored_schemes | `{}` | Scheme identifiers |
+| list_monitored_schemes | `{}` | Sorted scheme identifiers with a retained amendment |
 | check_for_updates | `{}` | The last check and up to 50 recent documents with opening text, after a refresh. Replay uses a fixed listing. |
 | list_pending_amendments | `{}` | Pending or blocked candidate references |
 | get_amendment_diff | `{}` | Baseline, candidate, clauses and tests |
