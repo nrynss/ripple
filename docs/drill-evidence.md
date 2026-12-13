@@ -21,7 +21,9 @@ value was copied host-side for the drill container and is not recorded here.
 ## Local packaged drill
 
 Built locally from this checkout (source `1cdeec2`, no service code
-changes):
+changes; this branch was later rebased onto current main and the local
+drill re-run successfully there — per-run hashes differ, the within-run
+comparisons below are the evidence):
 
 | Item | Recorded value |
 |---|---|
@@ -142,7 +144,10 @@ verify byte identity against the manifest, restore ownership to
 10001:10001 with a one-off helper container, start, and verify the API
 hashes. A serving rollback would use the pre-drill backup and digest with
 a fresh volume and verify before any traffic switch; no traffic switch
-was performed or needed.
+was performed or needed. Per the canonical procedure in
+[operations.md](operations.md#backup-restore-and-rollback), the failed
+volume would be preserved for investigation and decisions created after
+the snapshot reconciled before resuming work.
 
 Deviations and limits, recorded rather than smoothed over:
 

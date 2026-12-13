@@ -13,6 +13,7 @@ configuration or data.
 import base64
 import hashlib
 import json
+import os
 import secrets
 import shutil
 import socket
@@ -101,8 +102,8 @@ def logical_counts(data_dir, work, label):
 def drill_names():
     containers = dockero("ps", "-a", "--format", "{{.Names}}").splitlines()
     volumes = dockero("volume", "ls", "--format", "{{.Name}}").splitlines()
-    return ([n for n in containers if "drill60" in n],
-            [v for v in volumes if "drill60" in v])
+    return ([n for n in containers if n in {SRC_NAME, DST_NAME}],
+            [v for v in volumes if v in {SRC_VOL, DST_VOL}])
 
 
 def cleanup_drill():
@@ -207,12 +208,19 @@ def run_drill(image, work):
 
     password = secrets.token_hex(24)
     credentials = work / "reviewers.json"
-    credentials.write_text(json.dumps({"smoke": password}))
     token = secrets.token_hex(32)
     tokens = work / "mcp-tokens.json"
-    tokens.write_text(json.dumps({"smoke": token}))
-    credentials.chmod(0o444)
-    tokens.chmod(0o444)
+
+    def write_secret(path, data):
+        # Create 0600 first (no world-readable window), then widen to the
+        # container-readable 0444 inside the private tempdir.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(data)
+        path.chmod(0o444)
+
+    write_secret(credentials, json.dumps({"smoke": password}))
+    write_secret(tokens, json.dumps({"smoke": token}))
 
     image_id = dockero("image", "inspect", "--format", "{{.Id}}", image)
     summary["image_id"] = image_id
@@ -226,7 +234,7 @@ def run_drill(image, work):
                 "-e", "RIPPLE_TENANT=smoke", "-e", "RIPPLE_MODE=replay",
                 "-p", port]
 
-    # Remove only leftovers from a previous drill run (unique prefix).
+    # Remove only leftovers from a previous drill run (exact drill names).
     removed = cleanup_drill()
     if removed:
         print(f"drill60 preclean removed: {','.join(sorted(removed))}", flush=True)
@@ -299,9 +307,13 @@ def run_drill(image, work):
             raise RuntimeError(f"unexpected interrupted-attempt status {snap}")
     assert interrupted is not None, "no interrupted run after 5 attempts"
 
-    # Re-posting the same key returns the same run; it stays interrupted.
+    # Re-posting the same key returns the same run; it stays interrupted
+    # and its snapshot is byte-for-byte the same parsed payload (no
+    # duplicate execution changed it).
+    snap_before = client_a.snapshot(interrupted["run_id"])
     assert client_a.preview(interrupted["key"])["run_id"] == interrupted["run_id"]
-    assert client_a.snapshot(interrupted["run_id"])["status"] == "interrupted"
+    snap_after = client_a.snapshot(interrupted["run_id"])
+    assert snap_after["status"] == "interrupted" and snap_after == snap_before, snap_after
 
     recovery = client_a.preview("drill-recovery")
     snap_rec = client_a.wait_snapshot(recovery["run_id"])
