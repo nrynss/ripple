@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/nrynss/ripple/internal/evalrun"
 	"github.com/nrynss/ripple/internal/history"
@@ -23,6 +24,12 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	}
 	if c.Mode != httpapi.ModeReplay && c.Mode != httpapi.ModeLive {
 		return nil, nil, errors.New("RIPPLE_MODE must be replay or live")
+	}
+	// Zero turns the schedule off. Faster would burden the official site, and
+	// slower could not keep up with a busy day's releases.
+	every, err := time.ParseDuration(c.PollInterval)
+	if err != nil || every != 0 && (every < 10*time.Minute || every > 2*time.Hour) {
+		return nil, nil, errors.New("RIPPLE_POLL_INTERVAL must be 0 or between 10m and 2h")
 	}
 	var reviewers map[string]string
 	if json.Unmarshal([]byte(c.Reviewers), &reviewers) != nil {
@@ -52,7 +59,7 @@ func OpenServer(ctx context.Context, c Config) (*http.Server, func(), error) {
 	}
 	var live httpapi.Live
 	if c.Mode == httpapi.ModeLive {
-		live = httpapi.Live{OpenCodeAPIKey: c.OpenCodeAPIKey, Sandcovery: c.Sandcovery}
+		live = httpapi.Live{OpenCodeAPIKey: c.OpenCodeAPIKey, Sandcovery: c.Sandcovery, PollEvery: every}
 	}
 	api, err := httpapi.Open(ctx, httpapi.Config{Mode: c.Mode, Live: live, DB: db, History: h, Directory: c.DocumentsDir, Tenant: c.Tenant, Reviewers: reviewers, MCPTokens: tokens, Evaluator: binary})
 	if err != nil {

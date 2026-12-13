@@ -54,12 +54,7 @@ func (a *API) tools(user Reviewer) mcp.Tools {
 			}
 			return []string{a.current().Scheme}, nil
 		},
-		Refresh: func(ctx context.Context) (any, error) {
-			if _, err := a.monitor.Refresh(ctx); err != nil {
-				return nil, mcp.Unavailable("the official source could not be checked")
-			}
-			return a.monitor.History(ctx)
-		},
+		Refresh: a.assistantCheck,
 		Pending: func(ctx context.Context) (any, error) {
 			state, err := a.reviewState(ctx, user)
 			if err != nil {

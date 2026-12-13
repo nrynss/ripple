@@ -67,6 +67,10 @@ func TestReplayAcrossRestart(t *testing.T) {
 	if err != nil || len(history) != 1 || history[0].SHA256 != d.SHA256 {
 		t.Fatalf("%+v %v", history, err)
 	}
+	// The fixed clock gives all three times the same value.
+	if c := last(t, m); c.Outcome != OK || !c.StartedAt.Equal(now) || !c.FinishedAt.Equal(now) || !c.SucceededAt.Equal(now) {
+		t.Fatalf("%+v", c)
+	}
 	if _, err := New(t.Context(), Config{DB: m.db, Directory: dir, Transport: tr}); err == nil {
 		t.Fatal("mislabelled replay")
 	}
@@ -84,7 +88,7 @@ func TestConditionalReplacement(t *testing.T) {
 	requests := 0
 	tr := transport(func(r *http.Request) (*http.Response, error) {
 		requests++
-		if round > 0 && (r.Header.Get("If-None-Match") != "v1" || r.Header.Get("If-Modified-Since") != "Tue, 29 Oct 2024 10:00:00 GMT") {
+		if round > 0 && (r.Header.Get("If-None-Match") != `"v1"` || r.Header.Get("If-Modified-Since") != "Tue, 29 Oct 2024 10:00:00 GMT") {
 			t.Fatal("missing validators")
 		}
 		var body string
@@ -109,7 +113,7 @@ func TestConditionalReplacement(t *testing.T) {
 			t.Fatalf("unexpected request %v", r.URL)
 		}
 		res := response(200, body)
-		res.Header.Set("ETag", "v1")
+		res.Header.Set("ETag", `"v1"`)
 		res.Header.Set("Last-Modified", "Tue, 29 Oct 2024 10:00:00 GMT")
 		return res, nil
 	})

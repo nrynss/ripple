@@ -22,6 +22,7 @@ func release(id string) string {
 
 var prid = regexp.MustCompile("^[0-9]{1,12}$")
 var errExtract = errors.New("PIB source requires manual extraction")
+var errBackOff = errors.New("PIB asked for fewer requests")
 
 func attr(n *html.Node, key string) string {
 	for _, a := range n.Attr {
@@ -42,7 +43,12 @@ func releases(body []byte) ([]string, error) {
 	base, _ := url.Parse(listing)
 	seen := map[string]bool{}
 	var ids []string
+	var none bool
 	for n := range root.Descendants() {
+		// The listing covers the current day in India, so it is empty overnight.
+		if attr(n, "class") == "norecord" && strings.Contains(content(n), "No Release Found") {
+			none = true
+		}
 		if n.Type != html.ElementNode || n.Data != "a" {
 			continue
 		}
@@ -71,7 +77,7 @@ func releases(body []byte) ([]string, error) {
 			}
 		}
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && !none {
 		return nil, errExtract
 	}
 	return ids, nil

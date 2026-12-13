@@ -17,6 +17,7 @@ type Config struct {
 	DocumentsDir                 string
 	Evaluator                    string
 	OpenCodeAPIKey               string
+	PollInterval                 string
 	Sandcovery                   sandcovery.Config
 }
 
@@ -38,6 +39,7 @@ func FromEnv(getenv func(string) string) Config {
 		DocumentsDir:   filepath.Join(dir, "documents"),
 		Evaluator:      value("RIPPLE_EVALUATOR", "./ripple-eval"),
 		OpenCodeAPIKey: getenv("OPENCODE_API_KEY"),
+		PollInterval:   value("RIPPLE_POLL_INTERVAL", "30m"),
 		Sandcovery:     sandcovery.Config{APIKey: getenv("SANDCOVERY_API_KEY")},
 	}
 }

@@ -97,7 +97,7 @@ func TestLiveNeverSubstitutesReplay(t *testing.T) {
 	if net.calls.Load() != 1 {
 		t.Fatalf("made %d source requests", net.calls.Load())
 	}
-	if docs := strings.TrimSpace(request(t, s, "alice", "GET", "/api/monitor", "", "", 200)); docs != "null" && docs != "[]" {
+	if docs := request(t, s, "alice", "GET", "/api/monitor", "", "", 200); !strings.Contains(docs, `"documents":[]`) || !strings.Contains(docs, `"outcome":"unavailable"`) {
 		t.Fatal("live inbox holds a fixture", docs)
 	}
 	var rows int

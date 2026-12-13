@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -39,6 +40,7 @@ type Config struct {
 	Transport http.RoundTripper
 	Clock     func() time.Time
 	Replay    bool
+	Limits    Limits
 }
 
 type Monitor struct {
@@ -48,6 +50,12 @@ type Monitor struct {
 	clock   func() time.Time
 	mode    string
 	busy    chan struct{}
+	limits  Limits
+	// The holder of busy owns these.
+	next       time.Time // earliest next check
+	nextSingle time.Time // earliest next release read on request
+	quiet      time.Time // no requests at all before this
+	tried      map[string]time.Time
 }
 
 func New(ctx context.Context, c Config) (*Monitor, error) {
@@ -71,17 +79,33 @@ func New(ctx context.Context, c Config) (*Monitor, error) {
 		return nil, err
 	}
 	client := &http.Client{Transport: c.Transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Monitor{c.DB, documents.Archive(c.Directory), client, c.Clock, mode, make(chan struct{}, 1)}, nil
+	m := &Monitor{db: c.DB, archive: documents.Archive(c.Directory), client: client, clock: c.Clock, mode: mode, busy: make(chan struct{}, 1), limits: c.Limits}
+	return m, m.resume(ctx)
 }
+
+func (m *Monitor) key(target string) string { return m.mode + " " + target }
+
+// PIB sends the unquoted placeholder XXXXXXXX as the ETag of every page. It
+// identifies nothing, and a cache honouring it would hide every later change.
+var validETag = regexp.MustCompile(`^(W/)?"[!#-~]+"$`)
 
 // fetch reuses archived listing bytes on 304. An unchanged listing does not
 // imply unchanged articles, and an unavailable article must be retried.
 func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, error) {
-	key := m.mode + " " + target
+	key := m.key(target)
 	var etag, modified, previous string
 	err := m.db.Reader().QueryRowContext(ctx, `SELECT etag,last_modified,document_sha256 FROM monitor_state WHERE source_url=?`, key).Scan(&etag, &modified, &previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, "", err
+		return nil, "", storageError{err}
+	}
+	if !validETag.MatchString(etag) {
+		etag = ""
+	}
+	// A 304 is useless without the bytes it refers to.
+	if etag != "" || modified != "" {
+		if _, err := m.archive.Read(previous); err != nil {
+			etag, modified = "", ""
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -110,7 +134,9 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 		if etag == "" && modified == "" {
 			return nil, "", errors.New("unexpected unconditional 304")
 		}
-		body, err = m.archive.Read(previous)
+		if body, err = m.archive.Read(previous); err != nil {
+			return nil, "", storageError{err}
+		}
 		digest = previous
 	case http.StatusOK:
 		const limit = 4 << 20
@@ -119,10 +145,14 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 			return nil, "", errors.New("PIB response too large")
 		}
 		if err == nil {
-			digest, err = m.archive.Put(body)
+			if digest, err = m.archive.Put(body); err != nil {
+				return nil, "", storageError{err}
+			}
 		}
 		etag = res.Header.Get("ETag")
 		modified = res.Header.Get("Last-Modified")
+	case http.StatusTooManyRequests:
+		return nil, "", errBackOff
 	default:
 		return nil, "", fmt.Errorf("PIB returned %d", res.StatusCode)
 	}
@@ -131,36 +161,59 @@ func (m *Monitor) fetch(ctx context.Context, target string) ([]byte, string, err
 	}
 	_, err = m.db.Writer().ExecContext(ctx, `INSERT OR REPLACE INTO monitor_state
  (source_url,etag,last_modified,checked_at,document_sha256) VALUES (?,?,?,?,?)`, key, etag, modified, m.clock().Format(time.RFC3339Nano), digest)
-	return body, digest, err
+	if err != nil {
+		return nil, "", storageError{err}
+	}
+	return body, digest, nil
 }
 
-// Refresh returns only newly discovered changes. A partial failure leaves
-// successful observations committed and returns them alongside the error.
-func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
-	select {
-	case m.busy <- struct{}{}:
-		defer func() { <-m.busy }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+func (m *Monitor) refresh(ctx context.Context, c *Check) ([]Document, error) {
 	body, digest, err := m.fetch(ctx, listing)
-	if err != nil || digest == "" {
+	if err != nil {
 		return nil, err
+	}
+	c.SucceededAt = m.clock()
+	if digest == "" {
+		return nil, nil
 	}
 	ids, err := releases(body)
 	var changes []Document
 	if err != nil {
+		c.Outcome = Review
 		return m.record(ctx, changes, Document{ID: "listing", URL: listing, SHA256: digest, Status: Review})
+	}
+	c.Listed = len(ids)
+	if _, err := m.db.Writer().ExecContext(ctx, resolve, m.mode, "listing"); err != nil {
+		return nil, err
+	}
+	if ids, err = m.carry(ctx, ids); err != nil {
+		return nil, err
+	}
+	if ids, err = m.due(ctx, ids); err != nil {
+		return nil, err
+	}
+	c.Remaining = len(ids)
+	if n := m.limits.Releases; n > 0 && len(ids) > n {
+		ids = ids[:n]
 	}
 	var failures []error
 	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return changes, err
+		if err := pause(ctx, m.limits.Pause); err != nil {
+			return changes, Incomplete{errors.Join(append(failures, err)...)}
 		}
+		m.tried[id] = m.clock()
 		d := Document{Mode: m.mode, ID: id, URL: release(id), Status: Pending}
 		body, d.SHA256, err = m.fetch(ctx, d.URL)
+		if errors.As(err, new(storageError)) {
+			return changes, errors.Join(append(failures, err)...) // the rest would fail too
+		}
 		if err != nil {
+			c.Failed++
+			c.Remaining--
 			failures = append(failures, fmt.Errorf("release %s: %w", id, err))
+			if errors.Is(err, errBackOff) {
+				break
+			}
 			continue
 		}
 		d.Text, d.PublishedAt, err = d.passage(body)
@@ -171,8 +224,12 @@ func (m *Monitor) Refresh(ctx context.Context) ([]Document, error) {
 		if err != nil {
 			return changes, err
 		}
+		c.Remaining--
 	}
-	return changes, errors.Join(failures...)
+	if len(failures) != 0 {
+		return changes, Incomplete{errors.Join(failures...)}
+	}
+	return changes, nil
 }
 
 func (d Document) passage(body []byte) (string, time.Time, error) {
@@ -199,6 +256,9 @@ func (d Document) VerifiedPassage(archive documents.Archive) (string, error) {
 	return text, nil
 }
 
+// resolve closes the review items of a source that can be read again.
+const resolve = `UPDATE monitored_documents SET status='resolved' WHERE mode=? AND document_id=? AND passage=''`
+
 func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([]Document, error) {
 	d.Mode = m.mode
 	d.DiscoveredAt = m.clock()
@@ -212,17 +272,52 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 		return changes, err
 	}
 	defer tx.Rollback()
+	// Compare with the latest readable text only, so that restoring an earlier
+	// version counts as a change. PIB pages differ on every request, so a page
+	// that still cannot be read is the same open review item.
+	latest := `SELECT text_sha256=? FROM monitored_documents WHERE mode=? AND document_id=? AND passage<>'' ORDER BY rowid DESC LIMIT 1`
+	digest := d.TextSHA256
+	if d.Status == Review {
+		latest = `SELECT ? AND EXISTS(SELECT 1 FROM monitored_documents WHERE mode=? AND document_id=? AND passage='' AND status<>'resolved')`
+		digest = "1"
+	} else if _, err = tx.ExecContext(ctx, resolve, d.Mode, d.ID); err != nil {
+		return changes, err
+	}
 	var known bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM monitored_documents WHERE mode=? AND document_id=? AND text_sha256=?)`, d.Mode, d.ID, d.TextSHA256).Scan(&known)
-	if err != nil {
+	err = tx.QueryRowContext(ctx, latest, digest, d.Mode, d.ID).Scan(&known)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return changes, err
 	}
 	if known {
 		d.Status = "duplicate"
+	} else {
+		// A repeat of identical bytes moves to the end as the newest row. An
+		// amendment may cite a pending row, so readable text is replaced only by
+		// readable text, which is pending again and keeps its first sighting.
+		var first string
+		var readable bool
+		err = tx.QueryRowContext(ctx, `DELETE FROM monitored_documents WHERE mode=? AND document_id=? AND sha256=? AND (passage='' OR ?) RETURNING discovered_at,passage<>''`, d.Mode, d.ID, d.SHA256, d.Status == Pending).Scan(&first, &readable)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return changes, err
+		}
+		if readable {
+			if d.DiscoveredAt, err = time.Parse(time.RFC3339Nano, first); err != nil {
+				return changes, err
+			}
+		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO monitored_documents(mode,document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status) VALUES(?,?,?,?,?,?,?,?,?)`,
 		d.Mode, d.ID, d.URL, d.SHA256, d.TextSHA256, d.Text, d.PublishedAt.Format(time.RFC3339Nano), d.DiscoveredAt.Format(time.RFC3339Nano), d.Status)
 	if err != nil {
+		return changes, err
+	}
+	// A page that was readable before is kept, even if its bytes no longer parse.
+	if n, err := res.RowsAffected(); err != nil {
+		return changes, err
+	} else if n == 0 {
+		known = true
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM monitor_pending WHERE mode=? AND document_id=?`, d.Mode, d.ID); err != nil {
 		return changes, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -236,7 +331,11 @@ func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([
 
 // History includes all distinct source bytes, including presentation-only changes.
 func (m *Monitor) History(ctx context.Context) ([]Document, error) {
-	rows, err := m.db.Reader().QueryContext(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status FROM monitored_documents WHERE mode=? ORDER BY rowid`, m.mode)
+	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,passage,published_at,discovered_at,status FROM monitored_documents WHERE mode=? ORDER BY rowid`, m.mode)
+}
+
+func (m *Monitor) list(ctx context.Context, query string, args ...any) ([]Document, error) {
+	rows, err := m.db.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +358,16 @@ func (m *Monitor) History(ctx context.Context) ([]Document, error) {
 	return docs, rows.Err()
 }
 
-// Poll checks immediately, then periodically until cancellation.
+// Recent returns the newest distinct documents, without repeated copies
+// or review items that have since been read. Text
+// is cut to its opening, since a live inbox gains many releases each day.
+func (m *Monitor) Recent(ctx context.Context, limit int) ([]Document, error) {
+	return m.list(ctx, `SELECT document_id,canonical_url,sha256,text_sha256,substr(passage,1,200),published_at,discovered_at,status
+ FROM monitored_documents WHERE mode=? AND status NOT IN ('duplicate','resolved') ORDER BY rowid DESC LIMIT ?`, m.mode, limit)
+}
+
+// Poll checks immediately, then periodically until cancellation. A check that
+// comes too soon is retried once the limit allows, not a whole period later.
 func (m *Monitor) Poll(ctx context.Context, every time.Duration, observe func([]Document, error)) error {
 	if every <= 0 || observe == nil {
 		return errors.New("invalid polling settings")
@@ -270,6 +378,12 @@ func (m *Monitor) Poll(ctx context.Context, every time.Duration, observe func([]
 		changes, err := m.Refresh(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if limited, ok := errors.AsType[Limited](err); ok {
+			if err := pause(ctx, limited.RetryAfter); err != nil {
+				return err
+			}
+			continue
 		}
 		observe(changes, err)
 		select {
