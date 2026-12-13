@@ -790,10 +790,10 @@ func TestConcurrentSwitchWithBoundRequests(t *testing.T) {
 	_, s, stop := liveMultiWorkspace(t, t.TempDir())
 	defer stop()
 
-	var verifyBad, amendBad, served atomic.Int32
+	var verifyBad, amendBad, verifyServed, amendServed atomic.Int32
 	var wg sync.WaitGroup
 	stopHammer := make(chan struct{})
-	hammer := func(name, path, body string, allowed map[int]bool, bad *atomic.Int32) {
+	hammer := func(name, path, body string, allowed map[int]bool, bad, served *atomic.Int32) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -831,12 +831,12 @@ func TestConcurrentSwitchWithBoundRequests(t *testing.T) {
 	// the release up; a missing digest is an ordinary 404 (429 while a
 	// concurrent verify holds the single allowance).
 	hammer("verify", "/api/monitor/123/"+strings.Repeat("0", 64)+"/verify", "",
-		map[int]bool{404: true, 429: true}, &verifyBad)
+		map[int]bool{404: true, 429: true}, &verifyBad, &verifyServed)
 	// Extraction starts capture the bound state's extraction context for the
 	// goroutine. PM-JAY accepts the release (202, then 409 while busy or
 	// once decided); Ireland refuses the PIB-shaped ID (400).
 	hammer("amend", "/api/amendments", ask,
-		map[int]bool{202: true, 400: true, 409: true}, &amendBad)
+		map[int]bool{202: true, 400: true, 409: true}, &amendBad, &amendServed)
 
 	ids := []string{scheme.Ireland, scheme.PMJAY}
 	for i := range 16 {
@@ -850,8 +850,11 @@ func TestConcurrentSwitchWithBoundRequests(t *testing.T) {
 	if n := amendBad.Load(); n != 0 {
 		t.Fatalf("amendment hammer saw %d panic/error/unexpected responses", n)
 	}
-	if n := served.Load(); n < 10 {
-		t.Fatalf("hammer only served %d requests; too few to exercise the race", n)
+	if n := verifyServed.Load(); n < 5 {
+		t.Fatalf("verify hammer only served %d requests; too few to exercise the race", n)
+	}
+	if n := amendServed.Load(); n < 5 {
+		t.Fatalf("amendment hammer only served %d requests; too few to exercise the race", n)
 	}
 	switchTo(t, s, scheme.PMJAY, 200)
 	if v, _ := view(t, s); v.Scheme != scheme.PMJAY {

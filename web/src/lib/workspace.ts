@@ -50,12 +50,15 @@ export function formatDate(iso?: string) {
 }
 
 export async function workspace(scheme?: string): Promise<Workspace> {
+  const seq = switchSeq
   const path = scheme ? '/api/workspace?scheme=' + encodeURIComponent(scheme) : withScheme('/api/workspace')
   const res = await fetch(path, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000), cache: 'no-store' })
   if (!res.ok) throw new Error('Workspace unavailable')
   const data = await res.json()
   if ((data.mode !== 'replay' && data.mode !== 'live') || !Array.isArray(data.unavailable)) throw new Error('Unknown mode')
-  if (typeof data.scheme === 'string' && data.scheme) current = data.scheme
+  // A switch landing while this read was in flight wins the pin; a stale
+  // workspace response must not re-pin the previous scheme.
+  if (seq === switchSeq && typeof data.scheme === 'string' && data.scheme) current = data.scheme
   return data
 }
 

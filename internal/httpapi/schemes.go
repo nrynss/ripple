@@ -147,12 +147,16 @@ func (a *API) deactivateState(st *schemeState) {
 func (a *API) startPoller(st *schemeState) {
 	ctx, cancel := context.WithCancel(a.root)
 	w := &watcher{ctx: ctx, stop: cancel}
+	if a.mode == ModeLive && a.live.PollEvery > 0 {
+		w.every = a.live.PollEvery
+	}
+	// Publish the watcher only once every is set: bound readers may observe
+	// it the moment it is stored.
 	st.watch.Store(w)
 	st.stopPoll = cancel
 	if a.mode != ModeLive || a.live.PollEvery <= 0 {
 		return
 	}
-	w.every = a.live.PollEvery
 	w.done.Go(func() {
 		_ = st.monitor.Poll(w.ctx, w.every, func(found []monitor.Document, err error) {
 			slog.Info("official source checked", "new", len(found), "error", err)

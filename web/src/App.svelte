@@ -48,6 +48,7 @@
   let switchError = $state('')
   async function switchTo(id: string) {
     const token = ++schemeSeq
+    checks++ // an in-flight recheck must not overwrite the switch result
     try {
       const w = await switchScheme(id)
       if (token !== schemeSeq) return
