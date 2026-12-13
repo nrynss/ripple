@@ -15,7 +15,7 @@
   let approved = $state(false)
   const resolved = $derived(approved || data.status === 'active')
   const revision = $derived(data.revision)
-  const revised = $derived(revision?.revised === true && !resolved)
+  const revised = $derived(revision?.revised === true)
   const current = $derived(active || data.latest)
   const passed = $derived(snapshot?.status === 'done' && snapshot.run_id === current && snapshot.revision === 6 && !!snapshot.counts)
   const allowed = $derived(passed && !pending && !problem && !missing && data.status === 'pending' && !resolved && !revised)
@@ -106,17 +106,24 @@
   {/if}
   {#if revised}
     <div role="alert" id="revision-warning" class="revision-warning">
-      <h3>Release {revision?.release_id} has been revised since the draft was prepared</h3>
-      <p>The draft cites text first seen {citedSeen} (published {citedPublished}). The monitor has
-        since found different text for the same release, first seen {latestSeen}
-        (published {latestPublished}). The policy text has changed, not only the page layout,
-        so approval is paused until the newer text has been reviewed.</p>
+      {#if resolved}
+        <h3>Monitor found a revision to release {revision?.release_id} after approval</h3>
+        <p>The approved amendment remains active. It cites text first seen {citedSeen}
+          (published {citedPublished}). The monitor found different text for the same release
+          at {latestSeen} (published {latestPublished}). Review the change in the inbox.</p>
+      {:else}
+        <h3>Release {revision?.release_id} has been revised since the draft was prepared</h3>
+        <p>The draft cites text first seen {citedSeen} (published {citedPublished}). The monitor has
+          since found different text for the same release, first seen {latestSeen}
+          (published {latestPublished}). The policy text has changed, not only the page layout,
+          so approval is paused until the newer text has been reviewed.</p>
+      {/if}
       <p>Cited text SHA-256 <code>{revision?.cited_text_sha256}</code> · Latest text SHA-256 <code>{revision?.latest_text_sha256}</code></p>
       <p class="revision-actions">
         {#if citedURL}<a href={citedURL} target="_blank" rel="noreferrer">Inspect the cited release page (now revised) <ArrowUpRight size={17}/></a>{/if}
         {#if revisedURL}<a href={revisedURL} target="_blank" rel="noreferrer">Inspect the revised release <ArrowUpRight size={17}/></a>{/if}
         <a href="#inbox">Inspect in inbox</a>
-        <a href="#inbox">Redraft from the latest release</a>
+        {#if !resolved}<a href="#inbox">Redraft from the latest release</a>{/if}
       </p>
     </div>
   {/if}

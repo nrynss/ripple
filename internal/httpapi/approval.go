@@ -92,7 +92,9 @@ func (a *API) reviewState(ctx context.Context, st *schemeState, u Reviewer) (rev
 	// storage failure must not fail this read: the warning is advisory, so
 	// review, MCP and impact reads proceed without revision information.
 	// approve() recomputes revisionOf directly and fails closed there; that
-	// gate, not this warning, is authoritative.
+	// gate, not this warning, is authoritative. This read deliberately
+	// does not freeze revisions: a snapshot need not exclude a concurrent
+	// record, because approve rechecks under the freeze below.
 	revision, err := revisionOf(ctx, st, c)
 	if err != nil {
 		revision = nil
@@ -168,16 +170,36 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, u Reviewer) {
 	// monitored after this tab loaded must not be approved silently. The
 	// refusal mutates nothing, so the draft stays pending and its audit
 	// history is preserved for the reviewer to redraft from the new text.
+	//
+	// The check and the durable approval are atomic with respect to
+	// monitored revisions: freezing revisions here means a monitor record
+	// either committed before this check (and is seen above as revised)
+	// or waits until the approval below is recorded. Approving under the
+	// freeze makes no network calls: evidence verification reads the
+	// local archive and monitor database, Established checks are
+	// in-memory, and the rest is local history/operations writes.
+	release := func() {}
+	if st.monitor != nil {
+		release = st.monitor.FreezeRevisions()
+		defer release() // panic safety: never leak the write lock; Once absorbs the explicit releases below
+	}
 	revision, err := revisionOf(ctx, st, c)
 	if err != nil {
+		release()
 		http.Error(w, "review unavailable", 503)
 		return
 	}
 	if revision != nil && revision.Revised {
+		release()
 		http.Error(w, "the cited release has been revised since this draft; review the newer text before approval", 409)
 		return
 	}
 	approval, err := st.amendment.Load().activator.Approve(ctx, history.Reviewer{ID: u.ID, Authenticated: true, Human: true}, req)
+	// The approval decision is durable once Approve returns (or has
+	// failed without recording one), so release before publishing
+	// decisions: a revision landing during Apply cannot invalidate an
+	// already-recorded approval, and Apply must not hold the freeze.
+	release()
 	if err != nil {
 		http.Error(w, "approval unavailable", 409)
 		return

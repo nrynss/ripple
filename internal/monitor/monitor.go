@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/nrynss/keel/sqlite"
@@ -57,6 +58,9 @@ type Monitor struct {
 	busy    chan struct{}
 	limits  Limits
 	source  Source
+	// revisionsMu serializes monitored-document commits (record, read
+	// side) against a revision freeze (write side). See FreezeRevisions.
+	revisionsMu sync.RWMutex
 	// The holder of busy owns these.
 	next       time.Time // earliest next check
 	nextSingle time.Time // earliest next release read on request
@@ -321,7 +325,39 @@ func (m *Monitor) VerifiedPassage(d Document, archive documents.Archive) (string
 // resolve closes the review items of a source that can be read again.
 const resolve = `UPDATE monitored_documents SET status='resolved' WHERE mode=? AND document_id=? AND passage=''`
 
+// FreezeRevisions blocks new monitored-document records from committing
+// until the returned release func is called, so a caller can make a
+// freshness decision and its durable follow-up atomically with respect to
+// monitored revisions: a record either committed before the freeze (and
+// is visible to reads after it) or does not begin until release. Fetching
+// and parsing still happen outside the freeze; only record's transaction
+// waits, before it begins, so no partial transaction or database lock is
+// held while waiting.
+//
+// The holder must not call Refresh, Release, Poll or record itself:
+// record takes the read side of the same mutex, so a same-goroutine call
+// would deadlock. The intended holder is the approval path, between its
+// revision check and recording the approval; while held it must make no
+// network calls (local database and archive reads are what approval
+// already does). Release is idempotent and safe to call more than once.
+// record is the sole writer of pending revision rows; refresh's resolve
+// UPDATE touches only passage-empty rows and fetch writes monitor_state,
+// both outside the freeze but unable to create a pending revision.
+func (m *Monitor) FreezeRevisions() (release func()) {
+	if m == nil {
+		return func() {}
+	}
+	m.revisionsMu.Lock()
+	var once sync.Once
+	return func() { once.Do(m.revisionsMu.Unlock) }
+}
+
 func (m *Monitor) record(ctx context.Context, changes []Document, d Document) ([]Document, error) {
+	// Read side of revisionsMu for the whole transaction: it either
+	// commits before a waiting freeze holder reads, or does not begin
+	// until the freeze is released (see FreezeRevisions).
+	m.revisionsMu.RLock()
+	defer m.revisionsMu.RUnlock()
 	d.Mode = m.mode
 	d.DiscoveredAt = m.clock()
 	d.TextSHA256 = documents.Digest([]byte(d.Text))
