@@ -95,8 +95,12 @@ The [smoke suite](tests/e2e) runs the replay twice, checks the UI and assistant 
 3. The Svelte workspace follows progress through Chaaya. A reviewer approves a particular preview and candidate; affected cases go on hold; each clearance is recorded separately.
 4. A translator sees only a generic template; Ripple fills the case identifier locally. Approval and hold clearance remain human actions.
 
-The [architecture](docs/architecture.md) diagram (with a text description), the [integration and release checklist](docs/submission.md), the [implementation plan](docs/implementation.md), the [deployment guide](docs/operations.md) and [packaging checks](.github/workflows/verify.yml) complete the picture. Dependency licences are inventoried in [submission.md](docs/submission.md#contribution-and-licence-inventory); Ripple has no root licence file yet, and licence, publication and submission decisions stay with the owner.
+The [architecture](docs/architecture.md) diagram (with a text description), the [integration and release checklist](docs/submission.md), the [implementation plan](docs/implementation.md), the [deployment guide](docs/operations.md) and [packaging checks](.github/workflows/verify.yml) complete the picture. Dependency licences are inventoried in [submission.md](docs/submission.md#contribution-and-licence-inventory).
 
 ## Development
 
 Use the [task index](docs/tasks.md) and [live board for project members](https://github.com/users/nrynss/projects/2/views/1). Check prerequisites, claim a Ready issue and mark it In progress. Link the PR, test the acceptance criteria and obtain independent review. Commit fixes and review again until clean. After merge, close the issue, update the board and check newly unblocked tasks. Load credentials through the [keyring helper](docs/credentials.md). Keep them and private records out of source control and tests.
+
+## Licence
+
+Ripple is licensed under the [Apache License 2.0](LICENSE). Dependencies, fonts and icons keep their own licences, listed in the [licence inventory](docs/submission.md#contribution-and-licence-inventory). The archived government excerpts under `testdata/` remain the publishers' text and are included as cited evidence. All cases are synthetic.

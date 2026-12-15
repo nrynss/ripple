@@ -59,7 +59,7 @@ A first pilot could pair an NGO benefits desk with a programme specialist. Start
 
 Ripple's application work includes the monitor, cited policy interpreter, review workflow, decision holds, outreach and assistant tools. [Keel v0.10.0](https://github.com/nrynss/keel/tree/v0.10.0) provides reusable SQLite, job and stream support. The separate upstream sandbox contribution covers [bounded runs](https://github.com/nrynss/keel/issues/111), [the Sandcovery provider](https://github.com/nrynss/keel/issues/112) and [a generic offline example](https://github.com/nrynss/keel/blob/v0.10.0/sandbox/example_test.go). Ripple consumes that release. Chaaya 0.7.0 supplies the browser stream adapter.
 
-This inventory covers direct runtime dependencies from [go.mod](../go.mod) and the [npm lockfile](../web/package-lock.json), based on the installed package notices.
+Ripple itself is licensed under the [Apache License 2.0](../LICENSE). This inventory covers direct runtime dependencies from [go.mod](../go.mod) and the [npm lockfile](../web/package-lock.json), based on the installed package notices.
 
 | Component | Published notice |
 |---|---|
@@ -81,7 +81,8 @@ This inventory covers direct runtime dependencies from [go.mod](../go.mod) and t
 ### Owner actions before publication
 
 - [ ] Check the [official event page](https://lablab.build/ai-hackathons/agent-stack-48-ai-agents-hackathon) for final rules, build window, media limits and deadline. The project plan lists 13 December 2026 at 21:30 IST.
-- [ ] Select a project licence. Ripple has no root licence file yet. Review transitive and container notices, font and icon credits, source excerpt permissions and media rights. Audit the complete Git history, build logs and media for credentials and private records before approving public visibility.
+- [x] Licensed Ripple under the [Apache License 2.0](../LICENSE).
+- [ ] Review transitive and container notices, font and icon credits, source excerpt permissions and media rights. Audit the complete Git history, build logs and media for credentials and private records before approving public visibility.
 - [ ] Approve repository publication and the demo URL for submission. Arrange individual reviewer access and verify the links from the intended review network. The loopback address is for local evaluation only.
 - [ ] If claiming live integrations, obtain permission and capture dated, scrubbed evidence of provider use, limits and cleanup. Verify any [Wellknown listing](mcp.md#wellknown-listing) from an external client. Label any remaining simulations explicitly.
 - [ ] Enter the track and special category above. Suggested tags include Go, Svelte, Keel and MCP. Describe Sandcovery, Wellknown and SubQ Savant according to the verified scope. Upload the assets, verify permissions on all links, obtain the owner's approval and submit.
