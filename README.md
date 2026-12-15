@@ -24,7 +24,7 @@ go test -run TestBothCountriesSameEvaluatorBinary ./tests/e2e -v
 
 ## One build, two countries
 
-The stills show a local packaged replay. A [private Hetzner check](docs/drill-evidence.md#private-hetzner-staging-check) separately verified both schemes in one deployed container. The public replay runs an older release.
+The stills show a local packaged replay. A [private Hetzner check](docs/drill-evidence.md#private-hetzner-staging-check) separately verified both schemes in one deployed container. The [hosted replay](docs/hosting.md#current-release) runs the same build and switches between both schemes.
 
 Switching the header selector moves the whole workspace — jurisdiction, name, evaluation date and mode — between the registered schemes (`pmjay`, IN, 2024-10-29; `ireland`, IE, 2023-08-11). State is retained per scheme, only the active scheme polls its source, and every request and MCP result is bound to the active scheme. Both stories below use synthetic cases only; counts describe the invented cases, never measured public impact. This prototype cannot determine actual entitlement.
 

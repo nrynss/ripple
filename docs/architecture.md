@@ -4,7 +4,7 @@ Ripple shares its rule engine, policy history, approval steps and assistant
 tools across schemes. Each scheme supplies a data bundle for offline
 evaluation and a small Go adapter for workspace replay. A new publisher
 format also needs a monitor source. The [private deployment check](drill-evidence.md#private-hetzner-staging-check)
-verified both schemes in one container. The public replay runs an older release.
+verified both schemes in one container. The [hosted replay](hosting.md#current-release) runs both.
 
 The [video chapters](submission.md#video-chapters) distinguish local replay,
 recorded provider evidence, a scoped MCP call and a public health check.

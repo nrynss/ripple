@@ -6,7 +6,34 @@ The [workspace](https://ripple.nryn.dev/) requires reviewer access.
 PM-JAY replay with synthetic households. No model, sandbox or translation keys
 were deployed.
 
-## Release and recovery
+## Current release
+
+On 15 December 2026, 10:30–10:36 UTC, the hosted replay moved to the build of main at
+`9f98764`. Both schemes are served from one container.
+
+| Item | Verified value |
+|---|---|
+| Build source | `9f98764` |
+| Linux amd64 image | `ripple@sha256:446d987d20804d4e25ffdcd640385eb8d82b21fb8899d227b4b15e1841dae4c9` |
+| Packaged evaluator SHA-256 | `2f2c82f56613b6b07097690521b995e94f715ca07ec815d039ddbe9e83474605`, unchanged |
+| Previous image | `ripple@sha256:5ad787fcbd067813a0861e4444f2f2ad37912bcf06a918a024289e5206b0f923` |
+
+Before the switch:
+- the container smoke check passed locally;
+- the service was stopped and its `/data` volume archived on the host;
+- the new image started on a restored copy of that volume, with no network, and served both schemes.
+
+After the switch:
+- `/health` returned 200 through Cloudflare;
+- anonymous UI and API requests returned 401;
+- the reviewer login returned the workspace, listing `ireland` and `pmjay`;
+- the workspace switched to Ireland (11 August 2023) and back to PM-JAY (29 October 2024).
+
+To roll back, stop the service, restore that archive to the volume and set
+`RIPPLE_IMAGE` back to the previous image. The new build may have migrated the
+databases, so never start the previous image on the current volume.
+
+## Release and recovery (13 December 2026)
 
 | Item | Verified value |
 |---|---|
